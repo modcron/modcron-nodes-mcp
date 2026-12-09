@@ -1,0 +1,93 @@
+# Modcron MCP nodes
+
+**Beta.** This version offers **MCP Call** and the **MCP server** service: other MCP servers' tools in a flow. The
+other direction (an MCP endpoint, MCP Tool and MCP Error, described below) is built but not offered yet: it needs
+a part of the Modcron Node API that is still being made (a service that owns a path and knows its tool nodes).
+
+Flows as tools for AI agents, and other MCP servers' tools in flows. An agent that speaks the
+[Model Context Protocol](https://modelcontextprotocol.io) (MCP) connects to an endpoint on Modcron's flows port, sees
+a list of tools, and calls them; each tool is a flow. The other way round, MCP Call calls a tool of any MCP server
+from a flow.
+
+## Flows as tools: not offered yet (coming with Node API 0.8)
+
+The parts below are in the code but not offered by this version: no MCP endpoint, MCP Tool or MCP Error appears in
+Modcron until a later version.
+
+- **MCP endpoint** (a service): the path agents connect to (such as `/mcp/home`), the name and description
+  they see, the key they must present, the web pages allowed to call it, and how many calls a minute it takes
+  (60 by default). Its tools are the MCP Tool nodes that name it, while they are deployed and enabled.
+- **MCP Tool** (a trigger, one per tool): the tool's name, the description the AI model reads, its inputs
+  (name, type, required, description) and how long the agent waits. Each call becomes one message whose
+  payload is the arguments; the message that reaches the node's reply connector is the tool's result.
+- **MCP Error**: turns a failed message into a tool error the agent can read.
+
+The usual flow: **MCP Tool → your nodes → the MCP Tool's reply connector**, with every error output going
+through one MCP Error on its way back to the reply connector.
+
+## What the agent gets
+
+| The reply's payload | The tool result |
+|---|---|
+| already a tool result: `{"content": [{"type": "text", "text": "..."}]}` | as it is |
+| text | one text block |
+| a JSON object | its JSON as text, and the object as structured content |
+| any other JSON | its JSON as text |
+
+A reply whose `payload.isError` is `true` (the path can be changed) is a tool error. With no reply within the
+wait time the agent is told, in words, that the tool did not answer in time. A call whose arguments do not fit
+the inputs (a required one missing, a wrong type, one not listed) is refused in words and never reaches the flow.
+
+## Connecting an agent
+
+Give the agent the endpoint's address, such as `http://<host>:8081/hooks/<namespace id>/mcp/home`, and the
+header `Authorization: Bearer <key>`. The endpoint speaks MCP over streamable HTTP: the stateless revision
+(2026-07-28) and the earlier ones that open with `initialize` (2025-11-25 back to 2024-11-05). It keeps no
+sessions and sends no change notifications: agents read the tool list again when they need it, and a tool
+switched off or removed leaves the list at once.
+
+A request with an `Origin` header (from a web page in a browser) is refused unless that origin is listed in the
+endpoint's allowed origins.
+
+## Calling other MCP servers' tools
+
+- **MCP server** (a service): the server's address (streamable HTTP), its key (sent as `Authorization: Bearer <key>`,
+  or in a header you name) and the protocol: `auto` asks the server (`server/discover`) and uses the stateless
+  revision when it can, else the earlier revisions that open with `initialize` (with the server's session, closed
+  after each use).
+- **MCP Call** (a node): the tool (chosen from the server's list, or typed), where the arguments are in the message
+  (by default the whole payload) and how long to wait. The arguments are checked against the tool's input schema
+  before anything is sent. The result becomes the payload: `content`, `text` (the text blocks joined) and
+  `structuredContent` when the tool gives one. A tool error leaves by the error output with the tool's words.
+
+A call is sent **once and never again**: when its answer is lost or late, the error says the tool may or may not
+have run. Simulate lists the server's tools and checks the arguments, but never calls the tool; it shows the call a
+real run would make. An answer is read up to 10 MB, streamed
+answers (server-sent events) included, counted in the server's working memory.
+
+### What it was tried against
+
+Only in automated tests, not against any real MCP server in use:
+
+- **MCP Call** against the official MCP Java SDK 2.2.0's test servers (its stateless server of the 2026-07-28
+  revision, and its server that opens with `initialize`, which settles on 2025-11-25), and against this plugin's
+  own endpoint code (both kinds).
+- **The endpoint code** (not offered yet) against the same SDK's clients of both kinds.
+
+So the revisions exercised are 2026-07-28 and 2025-11-25. The earlier ones (2025-06-18, 2025-03-26, 2024-11-05)
+are written from the specification and not tried.
+
+## Build
+
+Needs Java 26 or newer and Maven, with the Modcron Node API in the local Maven repository.
+
+```
+mvn verify
+```
+
+The tests call the endpoint with the official MCP Java SDK's clients (both the stateless and the `initialize`
+kind), call the SDK's servers of both kinds with MCP Call, and run two endpoints at once in a 128 MB JVM.
+
+## Licence
+
+Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).

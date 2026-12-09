@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.modcron.nodes.mcp;
+
+import com.modcron.node.HttpReply;
+import com.modcron.node.HttpRequest;
+import com.modcron.node.PendingReply;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * A plain HTTP listener in front of an endpoint, standing in for the server's flows listener: each
+ * request becomes an {@link HttpRequest} with a pending answer, written when the endpoint gives
+ * it.
+ */
+final class HttpFront implements AutoCloseable {
+  final HttpServer server;
+  final McpServer mcp;
+  final InFlight inFlight;
+
+  /**
+   * A listener's budget of bytes in flight, as the server's listeners for flows keep one: a request
+   * body costs three times its bytes (as text and parsed) until it is answered; a request that would
+   * go past is refused at once with 503. An eighth of the heap, at least 4 MiB.
+   */
+  static final class InFlight {
+    final long cap;
+    long used;
+
+    InFlight(long cap) {
+      this.cap = cap;
+    }
+
+    static InFlight forHeap() {
+      return new InFlight(Math.max(4L << 20, Runtime.getRuntime().maxMemory() / 8));
+    }
+
+    synchronized boolean take(long n) {
+      if (used > 0 && used + n > cap) return false;
+      used += n;
+      return true;
+    }
+
+    synchronized void give(long n) {
+      used -= n;
+    }
+  }
+
+  HttpFront(McpServer mcp) throws IOException {
+    this(mcp, new InFlight(Long.MAX_VALUE));
+  }
+
+  /** @param inFlight the listener's budget, shared by the endpoints on one listener */
+  HttpFront(McpServer mcp, InFlight inFlight) throws IOException {
+    this.mcp = mcp;
+    this.inFlight = inFlight;
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+    server.createContext("/mcp/home", this::exchange);
+    server.start();
+  }
+
+  String url() {
+    return "http://127.0.0.1:" + server.getAddress().getPort() + "/mcp/home";
+  }
+
+  String base() {
+    return "http://127.0.0.1:" + server.getAddress().getPort();
+  }
+
+  private void exchange(HttpExchange ex) throws IOException {
+    try (ex) {
+      String declared = ex.getRequestHeaders().getFirst("Content-Length");
+      long length = declared == null ? 0 : Long.parseLong(declared.strip());
+      long held = 3L * length; // taken before the body is read, as the server's listener does
+      if (!inFlight.take(held)) {
+        // read and drop the body first, as the server's listener swallows it, so the sender sees
+        // the 503 rather than a connection cut while it still writes
+        ex.getRequestBody().transferTo(OutputStream.nullOutputStream());
+        ex.getResponseHeaders().add("Retry-After", "5");
+        ex.sendResponseHeaders(503, -1);
+        return;
+      }
+      try {
+        answer(ex, ex.getRequestBody().readNBytes((int) Math.min(length, Integer.MAX_VALUE - 8)));
+      } finally {
+        inFlight.give(held);
+      }
+    }
+  }
+
+  private void answer(HttpExchange ex, byte[] body) throws IOException {
+    {
+      Map<String, List<String>> headers = new HashMap<>();
+      ex.getRequestHeaders()
+          .forEach((k, v) -> headers.put(k.toLowerCase(Locale.ROOT), new ArrayList<>(v)));
+      HttpRequest request =
+          new HttpRequest(
+              ex.getRequestMethod(),
+              ex.getRequestURI().getPath(),
+              Map.of(),
+              headers,
+              ex.getRequestHeaders().getFirst("Content-Type"),
+              body,
+              null,
+              url());
+      body = null; // the request holds its own copy
+      CompletableFuture<HttpReply> answer = new CompletableFuture<>();
+      mcp.handle(
+          request,
+          new PendingReply() {
+            @Override
+            public boolean send(HttpReply reply) {
+              return answer.complete(reply);
+            }
+
+            @Override
+            public boolean isOpen() {
+              return !answer.isDone();
+            }
+          });
+      HttpReply reply;
+      try {
+        reply = answer.get(60, TimeUnit.SECONDS);
+      } catch (Exception e) {
+        reply = HttpReply.text(504, "no answer");
+      }
+      reply.headers().forEach((k, v) -> ex.getResponseHeaders().add(k, v));
+      byte[] out = reply.body();
+      ex.sendResponseHeaders(reply.status(), out.length == 0 ? -1 : out.length);
+      if (out.length > 0) {
+        try (OutputStream os = ex.getResponseBody()) {
+          os.write(out);
+        }
+      }
+    }
+  }
+
+  @Override
+  public void close() {
+    server.stop(0);
+  }
+}

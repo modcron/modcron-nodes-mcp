@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.modcron.nodes.mcp;
+
+import com.modcron.kit.KitHttp;
+import com.modcron.node.Choice;
+import com.modcron.node.DraftView;
+import com.modcron.node.Field;
+import com.modcron.node.FieldKind;
+import com.modcron.node.FormView;
+import com.modcron.node.Message;
+import com.modcron.node.NodeError;
+import com.modcron.node.NodeHost;
+import com.modcron.node.NodeType;
+import com.modcron.node.Outputs;
+import com.modcron.node.Path;
+import com.modcron.node.Problem;
+import com.modcron.node.ProcessNode;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
+@NodeType(
+    id = "mcp-call",
+    name = "MCP Call",
+    category = "general",
+    icon = "tool",
+    description =
+        "Calls a tool of another MCP server (an MCP server service) and passes on its result. The"
+            + " arguments come from the message (by default the whole payload) and are checked"
+            + " against the tool's input schema before anything is sent. The result becomes the"
+            + " payload: content (the tool's blocks), text (its text blocks joined) and, when the"
+            + " tool gives one, structuredContent. A tool error leaves by the error output with the"
+            + " tool's words. A call is sent once and never again, even when its answer is lost:"
+            + " the error then says it may or may not have run. Simulate lists the server's tools"
+            + " and checks the arguments, but never calls the tool: it shows the call a real run"
+            + " would make.")
+public class McpCall implements ProcessNode<McpCall.Config> {
+
+  public record Config(
+      @Field(
+              label = "Server",
+              kind = FieldKind.SERVICE,
+              serviceType = "mcp-server",
+              required = true,
+              help = "The MCP server whose tool is called.")
+          String server,
+      @Field(
+              label = "Tool",
+              kind = FieldKind.SELECT,
+              required = true,
+              optionsFrom = "tools",
+              optionsDependOn = {"server"},
+              help =
+                  "The tool's name, as the server lists it: chosen from the list read from the"
+                      + " server, or typed when the server cannot be reached from the form.")
+          String tool,
+      @Field(
+              label = "Arguments",
+              kind = FieldKind.PATH,
+              defaultValue = "\"payload\"",
+              help =
+                  "Where in the message the arguments are: a JSON object of the tool's inputs, such"
+                      + " as payload or payload.query. Nothing there: no arguments.")
+          String arguments,
+      @Field(
+              label = "Wait time (seconds)",
+              kind = FieldKind.NUMBER,
+              defaultValue = "60",
+              help =
+                  "How long to wait for the tool's result, 1 to 600 seconds. With no result by"
+                      + " then the message leaves by the error output, saying the tool may or may"
+                      + " not have run.")
+          Integer waitSeconds) {
+
+    int waitOrDefault() {
+      return waitSeconds == null ? DEFAULT_WAIT_SECONDS : waitSeconds;
+    }
+
+    String argumentsOrDefault() {
+      return arguments == null || arguments.isBlank() ? "payload" : arguments.strip();
+    }
+  }
+
+  static final int DEFAULT_WAIT_SECONDS = 60;
+  static final int MAX_WAIT_SECONDS = 600;
+
+  /** How long a server's revision is kept once found out. */
+  static final long ERA_KEEP_MILLIS = 10 * 60_000;
+
+  /** At most this much of a tool error's text goes into the error words. */
+  static final int ERROR_WORDS = 1000;
+
+  private record Kept<T>(T value, long until) {}
+
+  private final Map<String, Kept<McpClient.Era>> eras = new ConcurrentHashMap<>();
+  private final Map<String, Kept<McpClient.Tools>> tools = new ConcurrentHashMap<>();
+  private final LongSupplier millis = System::currentTimeMillis;
+
+  @Override
+  public Outputs onMessage(Message in, NodeHost<Config> host) throws Exception {
+    Config config = host.config();
+    String name = config.tool() == null ? "" : config.tool().strip();
+    JsonNode arguments = in.valueAt(config.argumentsOrDefault());
+    if (arguments == null || arguments.isNull() || arguments.isMissingNode()) {
+      arguments = Protocol.NODES.objectNode();
+    }
+    if (!arguments.isObject()) {
+      throw new NodeError(
+          "The arguments at " + config.argumentsOrDefault() + " must be a JSON object of the tool's inputs.");
+    }
+    RemoteServer server = host.service(config.server(), RemoteServer.class);
+    if (server == null) throw new NodeError("There is no MCP server service called '" + config.server() + "'.");
+    if (host.simulating()) return simulate(in, host, server, name, arguments);
+    try (McpClient client = client(host, server)) {
+      McpClient.Era era = era(server, client);
+      McpClient.Tool tool = tool(server, client, era, name);
+      List<String> wrong = SchemaCheck.check(tool.inputSchema(), arguments);
+      if (!wrong.isEmpty()) {
+        throw new NodeError("The tool '" + name + "' was not called: " + String.join(" ", wrong));
+      }
+      JsonNode result;
+      try {
+        result = client.call(era, tool, arguments, Duration.ofSeconds(config.waitOrDefault()));
+      } catch (McpClient.ServerError e) {
+        if (e.code == Protocol.INVALID_PARAMS) tools.remove(key(server)); // its list may have changed
+        throw e;
+      }
+      ObjectNode payload = Protocol.NODES.objectNode();
+      JsonNode content = result.path("content");
+      payload.set("content", content.isArray() ? content : Protocol.NODES.arrayNode());
+      payload.put("text", text(content));
+      if (result.has("structuredContent")) payload.set("structuredContent", result.get("structuredContent"));
+      Message out = in.withPayload(payload);
+      if (result.path("isError").asBoolean(false)) {
+        String words = text(content);
+        if (words.length() > ERROR_WORDS) words = words.substring(0, ERROR_WORDS) + "…";
+        return Outputs.error(out, "The tool '" + name + "' answered with an error: " + (words.isBlank() ? "(no words)" : words));
+      }
+      return Outputs.to("out", out);
+    }
+  }
+
+  /**
+   * Simulate: the tool is looked up and the arguments checked as a real run does (listing tools
+   * changes nothing), but the tool is never called. The payload shows the call a real run would
+   * make; a listing that fails is said in words and nothing more is done.
+   */
+  private Outputs simulate(Message in, NodeHost<Config> host, RemoteServer server, String name, JsonNode arguments)
+      throws NodeError {
+    ObjectNode shown = Protocol.NODES.objectNode();
+    shown.put("simulated", true);
+    shown.put("server", server.url());
+    shown.put("tool", name);
+    shown.set("arguments", arguments);
+    McpClient.Tool tool;
+    try (McpClient client = client(host, server)) {
+      McpClient.Era era = era(server, client);
+      tool = tool(server, client, era, name);
+    } catch (McpClient.NoSuchTool e) {
+      throw e; // a real run stops here too
+    } catch (NodeError e) {
+      shown.put("checked", false);
+      shown.put("note", "The tools could not be listed, so the arguments were not checked: " + e.getMessage()
+          + " Simulate never calls the tool.");
+      return Outputs.to("out", in.withPayload(shown));
+    }
+    List<String> wrong = SchemaCheck.check(tool.inputSchema(), arguments);
+    if (!wrong.isEmpty()) {
+      throw new NodeError("The tool '" + name + "' would not be called: " + String.join(" ", wrong));
+    }
+    shown.put("checked", true);
+    shown.put("note", "The arguments fit the tool's input schema. Simulate never calls the tool: a real run calls"
+        + " it once with these arguments.");
+    return Outputs.to("out", in.withPayload(shown));
+  }
+
+  static String text(JsonNode content) {
+    StringBuilder b = new StringBuilder();
+    for (JsonNode block : content) {
+      if ("text".equals(block.path("type").asString("")) && block.path("text").isString()) {
+        if (!b.isEmpty()) b.append('\n');
+        b.append(block.get("text").stringValue());
+      }
+    }
+    return b.toString();
+  }
+
+  private static String key(RemoteServer server) {
+    return server.url().strip() + " " + server.protocolOrDefault();
+  }
+
+  private McpClient.Era era(RemoteServer server, McpClient client) throws NodeError {
+    long now = millis.getAsLong();
+    Kept<McpClient.Era> k = eras.get(key(server));
+    if (k != null && k.until() > now) return k.value();
+    McpClient.Era era = client.era();
+    eras.put(key(server), new Kept<>(era, now + ERA_KEEP_MILLIS));
+    return era;
+  }
+
+  private McpClient.Tool tool(RemoteServer server, McpClient client, McpClient.Era era, String name) throws NodeError {
+    long now = millis.getAsLong();
+    Kept<McpClient.Tools> k = tools.get(key(server));
+    McpClient.Tools list = k != null && k.until() > now ? k.value() : null;
+    if (list == null || list.find(name) == null) { // not kept, or a tool new since
+      list = client.tools(era);
+      tools.put(key(server), new Kept<>(list, now + list.keepMillis()));
+    }
+    McpClient.Tool tool = list.find(name);
+    if (tool == null) {
+      List<String> names = list.names();
+      throw new McpClient.NoSuchTool(
+          "The MCP server has no tool '" + name + "'"
+              + (names.isEmpty() ? " (it lists none)." : " (its tools: " + String.join(", ", names.subList(0, Math.min(20, names.size()))) + ")."));
+    }
+    return tool;
+  }
+
+  private static McpClient client(NodeHost<?> host, RemoteServer server) throws NodeError {
+    KitHttp.Builder b =
+        KitHttp.of(host, McpClient.origin(server))
+            .service("The MCP server")
+            .timeout(McpClient.SHORT_WAIT);
+    if (server.key() != null && !server.key().isBlank()) b.secret(server.key().strip());
+    return new McpClient(b.build(), server, host.memory());
+  }
+
+  /** The tools for the form: read from the server live. */
+  @Override
+  public List<Choice> options(String source, Config config, FormView form) throws NodeError {
+    if (!"tools".equals(source)) return List.of();
+    if (config.server() == null || config.server().isBlank()) {
+      throw new NodeError("Choose the MCP server first.");
+    }
+    RemoteServer server = form.service(config.server(), RemoteServer.class);
+    if (server == null) throw new NodeError("There is no MCP server service called '" + config.server() + "'.");
+    KitHttp.Builder b =
+        KitHttp.builder(form.httpClient(), McpClient.origin(server))
+            .service("The MCP server")
+            .timeout(Duration.ofSeconds(4))
+            .maxTries(1)
+            .waits(Thread::sleep);
+    if (server.key() != null && !server.key().isBlank()) b.secret(server.key().strip());
+    try (McpClient client = new McpClient(b.build(), server, com.modcron.node.NodeMemory.UNCOUNTED)) {
+      List<Choice> choices = new ArrayList<>();
+      for (McpClient.Tool t : client.tools(client.era()).tools()) {
+        if (choices.size() >= 1000) break;
+        choices.add(new Choice(t.name(), t.name(), t.description().isBlank() ? null : t.description()));
+      }
+      return choices;
+    }
+  }
+
+  @Override
+  public List<Problem> validate(Config config, DraftView draft) {
+    List<Problem> problems = new ArrayList<>();
+    if (config.server() == null || config.server().isBlank()) {
+      problems.add(Problem.error("server", "Choose the MCP server whose tool is called."));
+    }
+    if (config.tool() == null || config.tool().isBlank()) {
+      problems.add(Problem.error("tool", "Choose or type the tool's name."));
+    }
+    if (config.arguments() != null && !config.arguments().isBlank() && !Path.isValid(config.arguments().strip())) {
+      problems.add(Problem.error("arguments", "The arguments are a path such as payload or payload.query."));
+    }
+    if (config.waitSeconds() != null && (config.waitSeconds() < 1 || config.waitSeconds() > MAX_WAIT_SECONDS)) {
+      problems.add(Problem.error("waitSeconds", "The wait time is 1 to " + MAX_WAIT_SECONDS + " seconds."));
+    }
+    return problems;
+  }
+}
