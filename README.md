@@ -60,10 +60,12 @@ endpoint's allowed origins.
   before anything is sent. The result becomes the payload: `content`, `text` (the text blocks joined) and
   `structuredContent` when the tool gives one. A tool error leaves by the error output with the tool's words.
 
-A call is sent **once and never again**: when its answer is lost or late, the error says the tool may or may not
-have run. Simulate lists the server's tools and checks the arguments, but never calls the tool; it shows the call a
-real run would make. An answer is read up to 10 MB, streamed
-answers (server-sent events) included, counted in the server's working memory.
+A call is sent **once and never again**: when its answer is lost or late, the error says the tool may have run and
+to check before calling it again. Requests that only read (`server/discover`, `initialize`, `tools/list`) are sent
+again after a lost connection or a gateway error (502, 503, 504); a repeated `initialize` can leave one unused
+session on the server, which servers usually end themselves. Simulate lists the server's tools and checks the arguments, but never calls the tool; it shows the call a
+real run would make. An answer is read up to 10 MB, streamed answers (server-sent events) included, counted in the
+server's working memory.
 
 ### What it was tried against
 
