@@ -39,6 +39,9 @@ final class McpClient implements AutoCloseable {
   /** Wait for a request that is not a tool call. */
   static final Duration SHORT_WAIT = Duration.ofSeconds(15);
 
+  /** Requests that change nothing on the server. */
+  static final Set<String> READ_ONLY = Set.of("server/discover", "initialize", "tools/list");
+
   /** The most pages of tools read. */
   static final int MAX_PAGES = 20;
 
@@ -299,7 +302,7 @@ final class McpClient implements AutoCloseable {
     public void close() {
       if (id == null) return;
       Map<String, String> h = legacyHeaders(version, id);
-      KitRequest d = KitRequest.delete(path).timeout(SHORT_WAIT);
+      KitRequest d = KitRequest.delete(path).idempotent().timeout(SHORT_WAIT);
       h.forEach(d::header);
       keyHeader().forEach(d::secretHeader);
       try (KitAnswer ignored = http.send(d)) {
@@ -311,6 +314,18 @@ final class McpClient implements AutoCloseable {
   }
 
   // ---------------------------------------------------------------- the wire
+
+  /**
+   * A POST marked by what its method does: a request that changes nothing is read-only (sent again
+   * after a lost connection, plain words if its answer cannot be read), the initialized
+   * notification has the same effect sent twice, and anything else, tools/call above all, is sent
+   * once and never again.
+   */
+  static KitRequest marked(KitRequest r, String method) {
+    if (READ_ONLY.contains(method)) return r.readOnly();
+    if (method.equals("notifications/initialized")) return r.idempotent();
+    return r;
+  }
 
   /** An answer: its HTTP status, the session it names, and the JSON-RPC response in it (or null). */
   private record Reply(int status, String session, JsonNode message) {}
@@ -368,6 +383,7 @@ final class McpClient implements AutoCloseable {
             .body(Protocol.JSON.writeValueAsBytes(body), "application/json");
     headers.forEach(r::header);
     keyHeader().forEach(r::secretHeader);
+    r = marked(r, body.path("method").asString(""));
     JsonNode id = body.get("id");
     try (KitAnswer a = http.send(r)) {
       if (id == null) return new Reply(a.status(), a.header("mcp-session-id"), null);
