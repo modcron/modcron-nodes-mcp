@@ -5,7 +5,7 @@
   <groupId>com.modcron</groupId>
   <!-- The plugin id (Modcron-Plugin-Id) is this artifact id: permanent. -->
   <artifactId>modcron-nodes-mcp</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
   <name>Modcron MCP nodes</name>
   <description>Flows as tools for AI agents: an MCP endpoint on the flows port, one MCP Tool trigger per tool, and MCP Error to turn failures into tool errors.</description>
 
@@ -22,7 +22,7 @@
     <maven.compiler.release>26</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <!-- The Node API the plugin compiles against; the server provides it and Jackson at run time. -->
-    <modcron.node-api.version>0.7.0-SNAPSHOT</modcron.node-api.version>
+    <modcron.node-api.version>0.7.0</modcron.node-api.version>
     <!-- The Modcron build whose engine and test harness the tests run on (not the Node API). -->
     <modcron.version>0.3.0-SNAPSHOT</modcron.version>
     <!-- The plugin kit: its HTTP client is shaded into the plugin jar and relocated (MCP Call); its test
