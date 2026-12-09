@@ -5,7 +5,7 @@
   <groupId>com.modcron</groupId>
   <!-- The plugin id (Modcron-Plugin-Id) is this artifact id: permanent. -->
   <artifactId>modcron-nodes-mcp</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.1-SNAPSHOT</version>
   <name>Modcron MCP nodes</name>
   <description>Flows as tools for AI agents: an MCP endpoint on the flows port, one MCP Tool trigger per tool, and MCP Error to turn failures into tool errors.</description>
 
