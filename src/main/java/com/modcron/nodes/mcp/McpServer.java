@@ -5,6 +5,8 @@ import com.modcron.node.HttpReply;
 import com.modcron.node.HttpRequest;
 import com.modcron.node.MemoryEstimate;
 import com.modcron.node.MemoryLease;
+import com.modcron.node.MemberGone;
+import com.modcron.node.NodeError;
 import com.modcron.node.Overloaded;
 import com.modcron.node.PendingReply;
 import com.modcron.node.TriggerDisabled;
@@ -496,10 +498,23 @@ final class McpServer {
               era,
               Protocol.toolError(
                   "The tool '" + name + "' is busy and did not take the call. Try again in a few seconds.")));
+    } catch (MemberGone e) {
+      held.release();
+      reply.send(
+          ok(
+              id,
+              era,
+              Protocol.toolError(
+                  "The tool '" + name + "' was changed just now and did not run. List the tools"
+                      + " again, then call it.")));
     } catch (TriggerDisabled e) {
       held.release();
       reply.send(
           ok(id, era, Protocol.toolError("The tool '" + name + "' is switched off and did not run.")));
+    } catch (NodeError e) {
+      held.release(); // the node did not take the call: it did not run
+      reply.send(
+          ok(id, era, Protocol.toolError("The tool '" + name + "' did not take the call: " + e.getMessage())));
     } catch (RuntimeException e) {
       held.release(); // the call was not taken: nobody else gives it back (handle() answers 500)
       throw e;

@@ -22,7 +22,7 @@ class CatalogueTest {
     engine =
         Engine.builder()
             .classPathNodeTypes(false)
-            .nodeTypes(Registered.Tool.class, Registered.Error.class, RegisteredEndpoint.class, McpCall.class, RemoteServer.class)
+            .nodeTypes(McpTool.class, McpError.class, McpEndpoint.class, McpCall.class, RemoteServer.class)
             .build();
     engine.start();
   }
@@ -90,16 +90,11 @@ class CatalogueTest {
             .filter(t -> t.id().equals("mcp-endpoint"))
             .findFirst()
             .orElseThrow();
-    assertThat(s.description()).isNotBlank();
-    // its settings are McpEndpoint's (the descriptor moves back there with Node API 0.8)
-    for (var c : McpEndpoint.class.getRecordComponents()) {
-      com.modcron.node.Field f = c.getAnnotation(com.modcron.node.Field.class);
-      assertThat(f).as(c.getName()).isNotNull();
-      assertThat(f.label()).as(c.getName()).isNotBlank();
-      assertThat(f.help()).as(c.getName()).isNotBlank();
-    }
-    assertThat(McpEndpoint.class.getRecordComponents()[4].getAnnotation(com.modcron.node.Field.class).kind())
-        .isEqualTo(com.modcron.node.FieldKind.SECRET);
+    everyFieldHasLabelAndHelp("mcp-endpoint", s.fields());
+    var key = s.fields().stream().filter(f -> f.name().equals("key")).findFirst().orElseThrow();
+    assertThat(key.kind()).isEqualTo("secret");
+    assertThat(key.required()).isTrue();
   }
+
 
 }

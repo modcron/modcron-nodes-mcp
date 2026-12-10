@@ -3,6 +3,7 @@ package com.modcron.nodes.mcp;
 
 import com.modcron.node.Field;
 import com.modcron.node.FieldKind;
+import com.modcron.node.ServiceType;
 import java.util.List;
 
 /**
@@ -10,8 +11,17 @@ import java.util.List;
  * and the key they must present. Its tools are the MCP Tool nodes that name it, deployed and
  * enabled.
  */
-// Registered as a service type again with the server's endpoint API (Node API 0.8): until then the
-// plugin offers MCP Call and the MCP server service only. The descriptor is kept in the tests.
+@ServiceType(
+    id = "mcp-endpoint",
+    name = "MCP endpoint",
+    description =
+        "An address on the flows port where AI agents (MCP clients) find and call tools. Each MCP"
+            + " Tool node that names this endpoint is one tool, while it is deployed and enabled."
+            + " Agents must send the key as 'Authorization: Bearer <key>'. Speaks the Model Context"
+            + " Protocol over streamable HTTP, both the stateless revision (2026-07-28) and the"
+            + " earlier ones that open with 'initialize'.",
+    icon = "plug-connected",
+    endpoint = McpEndpointRunner.class)
 public record McpEndpoint(
     @Field(
             label = "Path",

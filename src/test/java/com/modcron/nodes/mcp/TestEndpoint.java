@@ -36,7 +36,7 @@ final class TestEndpoint implements EndpointHost {
 
   static synchronized Message message(String payloadJson) {
     if (messages == null) {
-      messages = NodeHarness.of(Registered.Error.class).start();
+      messages = NodeHarness.of(McpError.class).start();
     }
     return messages.message(payloadJson);
   }

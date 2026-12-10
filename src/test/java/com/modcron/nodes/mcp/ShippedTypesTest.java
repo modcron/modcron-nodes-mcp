@@ -10,14 +10,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * What the plugin registers: MCP Call and the MCP server service, nothing else, until the server's
- * endpoint API (Node API 0.8) lets MCP Tool, MCP Error and the MCP endpoint work. The commit that
- * adds them changes this test on purpose.
+ * What the plugin registers: MCP Call and the MCP server service, and, with the server's endpoint
+ * API (Node API 0.8), MCP Tool, MCP Error and the MCP endpoint service.
  */
 class ShippedTypesTest {
 
   @Test
-  void thePluginRegistersExactlyMcpCallAndTheMcpServerService() throws Exception {
+  void thePluginRegistersItsFiveTypes() throws Exception {
     List<String> registered;
     // the index the Node API's annotation processor writes into the plugin's own classes
     java.nio.file.Path classes =
@@ -31,6 +30,11 @@ class ShippedTypesTest {
               .toList();
     }
     assertThat(registered)
-        .containsExactly("com.modcron.nodes.mcp.McpCall", "com.modcron.nodes.mcp.RemoteServer");
+        .containsExactly(
+            "com.modcron.nodes.mcp.McpCall",
+            "com.modcron.nodes.mcp.McpEndpoint",
+            "com.modcron.nodes.mcp.McpError",
+            "com.modcron.nodes.mcp.McpTool",
+            "com.modcron.nodes.mcp.RemoteServer");
   }
 }

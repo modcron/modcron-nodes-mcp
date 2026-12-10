@@ -31,11 +31,14 @@ final class HttpFront implements AutoCloseable {
   /**
    * A listener's budget of bytes in flight, as the server's listeners for flows keep one: a request
    * body costs three times its bytes (as text and parsed) until it is answered; a request that would
-   * go past is refused at once with 503. An eighth of the heap, at least 4 MiB.
+   * go past is refused at once with 503. A reply is counted from the endpoint's send until it is
+   * written, and a send that would go past waits for room, as the server's listener holds a replying
+   * node back. An eighth of the heap, at least 4 MiB, for each.
    */
   static final class InFlight {
     final long cap;
     long used;
+    long replies;
 
     InFlight(long cap) {
       this.cap = cap;
@@ -53,6 +56,17 @@ final class HttpFront implements AutoCloseable {
 
     synchronized void give(long n) {
       used -= n;
+    }
+
+    /** Waits until a reply of {@code n} bytes fits (one alone always does). */
+    synchronized void takeForReply(long n) throws InterruptedException {
+      while (replies > 0 && replies + n > cap) wait();
+      replies += n;
+    }
+
+    synchronized void giveReply(long n) {
+      replies -= n;
+      notifyAll();
     }
   }
 
@@ -121,7 +135,15 @@ final class HttpFront implements AutoCloseable {
           new PendingReply() {
             @Override
             public boolean send(HttpReply reply) {
-              return answer.complete(reply);
+              try {
+                inFlight.takeForReply(reply.body().length);
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+              }
+              if (answer.complete(reply)) return true;
+              inFlight.giveReply(reply.body().length); // too late: the exchange answered 504
+              return false;
             }
 
             @Override
@@ -130,18 +152,28 @@ final class HttpFront implements AutoCloseable {
             }
           });
       HttpReply reply;
+      boolean counted = true;
       try {
         reply = answer.get(60, TimeUnit.SECONDS);
       } catch (Exception e) {
-        reply = HttpReply.text(504, "no answer");
+        counted = !answer.completeExceptionally(e) && !answer.isCompletedExceptionally();
+        reply = counted ? answer.join() : HttpReply.text(504, "no answer");
       }
-      reply.headers().forEach((k, v) -> ex.getResponseHeaders().add(k, v));
       byte[] out = reply.body();
-      ex.sendResponseHeaders(reply.status(), out.length == 0 ? -1 : out.length);
-      if (out.length > 0) {
-        try (OutputStream os = ex.getResponseBody()) {
-          os.write(out);
+      try {
+        reply.headers().forEach((k, v) -> ex.getResponseHeaders().add(k, v));
+        ex.sendResponseHeaders(reply.status(), out.length == 0 ? -1 : out.length);
+        if (out.length > 0) {
+          try (OutputStream os = ex.getResponseBody()) {
+            // in parts, as the server's listener writes: one write of the whole would have the
+            // JDK's server copy it into a buffer of its own, uncounted
+            for (int at = 0; at < out.length; at += 64 * 1024) {
+              os.write(out, at, Math.min(64 * 1024, out.length - at));
+            }
+          }
         }
+      } finally {
+        if (counted) inFlight.giveReply(out.length);
       }
     }
   }

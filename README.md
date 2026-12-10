@@ -1,18 +1,15 @@
 # Modcron MCP nodes
 
-**Beta.** This version offers **MCP Call** and the **MCP server** service: other MCP servers' tools in a flow. The
-other direction (an MCP endpoint, MCP Tool and MCP Error, described below) is built but not offered yet: it needs
-a part of the Modcron Node API that is still being made (a service that owns a path and knows its tool nodes).
+**Beta.** Needs a Modcron server with Node API 0.8 or later. Both directions: flows as tools for agents (the
+**MCP endpoint** service, **MCP Tool** and **MCP Error**), and other MCP servers' tools in a flow (**MCP Call** and
+the **MCP server** service).
 
 Flows as tools for AI agents, and other MCP servers' tools in flows. An agent that speaks the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP) connects to an endpoint on Modcron's flows port, sees
 a list of tools, and calls them; each tool is a flow. The other way round, MCP Call calls a tool of any MCP server
 from a flow.
 
-## Flows as tools: not offered yet (coming with Node API 0.8)
-
-The parts below are in the code but not offered by this version: no MCP endpoint, MCP Tool or MCP Error appears in
-Modcron until a later version.
+## Flows as tools
 
 - **MCP endpoint** (a service): the path agents connect to (such as `/mcp/home`), the name and description
   they see, the key they must present, the web pages allowed to call it, and how many calls a minute it takes
@@ -69,12 +66,14 @@ server's working memory.
 
 ### What it was tried against
 
-Only in automated tests, not against any real MCP server in use:
+In automated tests and on a local Modcron server, not against any real MCP server or agent in use:
 
 - **MCP Call** against the official MCP Java SDK 2.2.0's test servers (its stateless server of the 2026-07-28
   revision, and its server that opens with `initialize`, which settles on 2025-11-25), and against this plugin's
   own endpoint code (both kinds).
-- **The endpoint code** (not offered yet) against the same SDK's clients of both kinds.
+- **The endpoint** against the same SDK's clients of both kinds, in tests and on a local Modcron server (128 MB
+  heap, also on one CPU): tools listed and called through flows, tool errors through MCP Error, a wrong key,
+  tools switched off and on, a redeploy.
 
 So the revisions exercised are 2026-07-28 and 2025-11-25. The earlier ones (2025-06-18, 2025-03-26, 2024-11-05)
 are written from the specification and not tried.

@@ -6,6 +6,7 @@ import com.modcron.node.Field;
 import com.modcron.node.FieldKind;
 import com.modcron.node.Message;
 import com.modcron.node.NodeHost;
+import com.modcron.node.NodeType;
 import com.modcron.node.Outputs;
 import com.modcron.node.Path;
 import com.modcron.node.Problem;
@@ -17,8 +18,18 @@ import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
-// Registered as a node type again with the server's endpoint API (Node API 0.8): until then the
-// plugin offers MCP Call and the MCP server service only. The descriptor is kept in the tests.
+@NodeType(
+    id = "mcp-error",
+    name = "MCP Error",
+    category = "general",
+    icon = "alert-triangle",
+    simulateSafe = true,
+    description =
+        "Turns a failed message into a tool error for the agent. Wire the error outputs of a"
+            + " tool's flow into it, and its output to the MCP Tool's reply connector: the agent"
+            + " then reads what went wrong, in words, and can correct its call. The text comes from"
+            + " the template (by default the failing node's name and its error words); the payload"
+            + " becomes a tool result with the error flag (payload.isError) set.")
 public class McpError implements ProcessNode<McpError.Config> {
 
   public record Config(

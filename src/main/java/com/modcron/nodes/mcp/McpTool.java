@@ -7,8 +7,10 @@ import com.modcron.node.FieldKind;
 import com.modcron.node.HeldCaller;
 import com.modcron.node.Message;
 import com.modcron.node.NodeError;
+import com.modcron.node.NodeType;
 import com.modcron.node.Path;
 import com.modcron.node.Problem;
+import com.modcron.node.Served;
 import com.modcron.node.TriggerHost;
 import com.modcron.node.TriggerNode;
 import com.modcron.node.Triggerable;
@@ -19,9 +21,26 @@ import java.util.List;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
-// Registered as a node type again with the server's endpoint API (Node API 0.8): until then the
-// plugin offers MCP Call and the MCP server service only. The descriptor is kept in the tests.
-public class McpTool implements TriggerNode<McpTool.Config>, Triggerable<McpTool.Config> {
+@NodeType(
+    id = "mcp-tool",
+    name = "MCP Tool",
+    category = "triggers",
+    icon = "tool",
+    takesOutsideInput = true,
+    replyConnector = true,
+    description =
+        "One tool that AI agents can call on an MCP endpoint. Each call is one message, with the"
+            + " agent's arguments as the payload; the message that reaches this node's reply"
+            + " connector is the tool's result, sent to the agent as it is: a text payload as text,"
+            + " any other payload as its JSON (and, for an object, as structured content too), a"
+            + " payload that already is a tool result ({\"content\": [...]}) unchanged. A reply"
+            + " whose error flag (payload.isError) is true is a tool error. Wire error outputs"
+            + " through MCP Error to the reply connector so the agent hears about failures in"
+            + " words. No reply within the wait time: the agent is told the tool did not answer in"
+            + " time. The arguments are checked against the inputs before the flow sees them. A"
+            + " disabled tool leaves the agents' list.")
+public class McpTool
+    implements TriggerNode<McpTool.Config>, Triggerable<McpTool.Config>, Served<McpTool.Config> {
 
   /** One named input of a tool. */
   public record Input(
@@ -117,7 +136,8 @@ public class McpTool implements TriggerNode<McpTool.Config>, Triggerable<McpTool
 
   @Override
   public void start(TriggerHost<Config> host) {
-    // Calls come from the endpoint, which hands each to this node; the node holds no listener.
+    // Calls come from the endpoint, which hands each to this node (Served's default: the arguments
+    // emitted held on 'out'); the node holds no listener.
   }
 
   /**
@@ -181,19 +201,25 @@ public class McpTool implements TriggerNode<McpTool.Config>, Triggerable<McpTool
               "A tool name is 1 to 128 letters, digits, '_', '-' or '.' (no spaces), such as"
                   + " get_weather."));
     } else if (config.endpoint() != null) {
+      // the other tools on the same endpoint service, across namespaces for a server service; an
+      // older host gives none, so the namespace's own are checked too
+      boolean taken = false;
+      for (JsonNode other : draft.serviceMembers()) {
+        taken |= name.equals(other.path("name").asString("").strip());
+      }
       for (JsonNode other : draft.otherConfigs("mcp-tool")) {
-        if (config.endpoint().strip().equals(other.path("endpoint").asString("").strip())
-            && name.equals(other.path("name").asString("").strip())) {
-          problems.add(
-              Problem.error(
-                  "name",
-                  "Another MCP Tool on the endpoint '"
-                      + config.endpoint().strip()
-                      + "' is already called '"
-                      + name
-                      + "': tool names are unique on an endpoint."));
-          break;
-        }
+        taken |= config.endpoint().strip().equals(other.path("endpoint").asString("").strip())
+            && name.equals(other.path("name").asString("").strip());
+      }
+      if (taken) {
+        problems.add(
+            Problem.error(
+                "name",
+                "A tool named '"
+                    + name
+                    + "' already exists on the endpoint '"
+                    + config.endpoint().strip()
+                    + "': tool names are unique on an endpoint."));
       }
     }
     if (config.description() == null || config.description().isBlank()) {

@@ -21,7 +21,7 @@ class McpErrorTest {
 
   @Test
   void theOutputIsAToolErrorTheToolRelaysAsOne() {
-    try (NodeHarness h = NodeHarness.of(Registered.Error.class).config(Map.of("text", "No forecast for {{payload.city}}")).start()) {
+    try (NodeHarness h = NodeHarness.of(McpError.class).config(Map.of("text", "No forecast for {{payload.city}}")).start()) {
       h.send("{\"city\":\"Leeds\"}");
       Message out = h.next("out");
       assertThat(out.payload().toString())
@@ -34,7 +34,7 @@ class McpErrorTest {
 
   @Test
   void aMessageWithoutAnErrorStillGivesWords() {
-    try (NodeHarness h = NodeHarness.of(Registered.Error.class).start()) {
+    try (NodeHarness h = NodeHarness.of(McpError.class).start()) {
       h.send("{}");
       assertThat(h.next("out").payload().at("/content/0/text").asString()).isEqualTo(McpError.FALLBACK);
     }

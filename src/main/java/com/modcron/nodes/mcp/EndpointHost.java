@@ -47,9 +47,12 @@ interface EndpointHost {
      * until a reply reaches its reply connector, the deadline passes, or the exchange cannot
      * finish; the caller is called once, whichever comes first.
      *
+     * @throws com.modcron.node.MemberGone the node went away or was redeployed (caller not kept)
      * @throws com.modcron.node.TriggerDisabled the node was disabled meanwhile (caller not kept)
      * @throws com.modcron.node.Overloaded the flow is backed up (caller not kept)
+     * @throws com.modcron.node.NodeError the node refused or failed to take the call, in words
+     *     (caller not kept)
      */
-    void call(JsonNode arguments, Duration deadline, HeldCaller caller);
+    void call(JsonNode arguments, Duration deadline, HeldCaller caller) throws com.modcron.node.NodeError;
   }
 }

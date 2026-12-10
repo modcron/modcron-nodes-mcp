@@ -83,7 +83,7 @@ class McpToolTest {
     assertThat(errors(named("weather"), draft(true, List.of(sameEndpoint))))
         .singleElement()
         .asString()
-        .contains("already called 'weather'");
+        .contains("A tool named 'weather' already exists");
     assertThat(errors(named("weather"), draft(true, List.of(otherEndpoint)))).isEmpty();
   }
 
@@ -121,8 +121,8 @@ class McpToolTest {
   @Test
   void simulateRunsTheFlowWithTypedArguments() {
     try (NodeHarness h =
-        NodeHarness.of(Registered.Tool.class)
-            .service("home", new RegisteredEndpoint("/mcp/home", TestEndpoint.KEY, List.of()))
+        NodeHarness.of(McpTool.class)
+            .service("home", TestEndpoint.settings(60, List.of()))
             .config(Map.of("endpoint", "home", "name", "weather", "description", "d",
                 "inputs", List.of(Map.of("name", "city", "type", "string", "required", true, "description", "c"))))
             .simulating(true)

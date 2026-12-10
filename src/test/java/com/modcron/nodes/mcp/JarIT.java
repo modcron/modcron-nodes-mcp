@@ -28,8 +28,13 @@ class JarIT {
       String types =
           new String(jar.getInputStream(jar.getEntry("META-INF/modcron/node-types")).readAllBytes(), StandardCharsets.UTF_8);
       assertThat(types.lines().map(String::strip).filter(l -> !l.isEmpty() && !l.endsWith("package-info")).sorted())
-          .as("the jar registers MCP Call and the MCP server service only, until Node API 0.8")
-          .containsExactly("com.modcron.nodes.mcp.McpCall", "com.modcron.nodes.mcp.RemoteServer");
+          .as("the jar registers the plugin's five types")
+          .containsExactly(
+              "com.modcron.nodes.mcp.McpCall",
+              "com.modcron.nodes.mcp.McpEndpoint",
+              "com.modcron.nodes.mcp.McpError",
+              "com.modcron.nodes.mcp.McpTool",
+              "com.modcron.nodes.mcp.RemoteServer");
       assertThat(jar.getManifest().getMainAttributes().getValue("Modcron-Plugin-Id")).isEqualTo("modcron-nodes-mcp");
       assertThat(jar.getManifest().getMainAttributes().getValue("Modcron-Node-API-Version")).isNull();
     }

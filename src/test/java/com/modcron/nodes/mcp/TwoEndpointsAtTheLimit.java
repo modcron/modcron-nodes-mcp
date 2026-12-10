@@ -115,9 +115,14 @@ public final class TwoEndpointsAtTheLimit {
     AtomicInteger toolErrors = new AtomicInteger();
     AtomicInteger refused = new AtomicInteger();
     AtomicInteger listenerRefused = new AtomicInteger();
+    java.util.Set<String> toolErrorWords = new java.util.TreeSet<>();
     for (CompletableFuture<String> a : answers) {
       String head = a.get();
-      if (head.startsWith("200 ") && head.contains("\"isError\":true")) toolErrors.incrementAndGet();
+      if (head.startsWith("200 ") && head.contains("\"isError\":true")) {
+        toolErrors.incrementAndGet();
+        int t = head.indexOf("\"text\":\"");
+        if (t >= 0) toolErrorWords.add(head.substring(t + 8, Math.min(head.length(), t + 90)));
+      }
       else if (head.startsWith("200 ") && head.contains("\"result\"")) results.incrementAndGet();
       else if (head.startsWith("503 ") && head.contains("short of memory")) refused.incrementAndGet();
       else if (head.startsWith("503 ")) listenerRefused.incrementAndGet(); // the listener's budget
@@ -126,6 +131,7 @@ public final class TwoEndpointsAtTheLimit {
     System.out.println(
         answers.size() + " calls: " + results + " results, " + toolErrors + " tool errors in words, "
             + refused + " refused in words, " + listenerRefused + " refused by the listener's budget");
+    toolErrorWords.forEach(w -> System.out.println("  tool error: " + w));
     // the burst over, the server is quiet: a call gets its result
     for (String url : urls) {
       String after = send(http, url, echo, "echo").get();
