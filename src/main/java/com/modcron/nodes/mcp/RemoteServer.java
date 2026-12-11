@@ -28,7 +28,7 @@ public record RemoteServer(
             kind = FieldKind.SECRET,
             help =
                 "The key or token the server wants, if any. Sent as 'Authorization: Bearer <key>',"
-                    + " or in the header named below. Kept in the secrets store; never shown again,"
+                    + " or in the header named below. Kept in the server's encrypted secrets file; never shown again,"
                     + " never written to a log, an error or a message.")
         String key,
     @Field(

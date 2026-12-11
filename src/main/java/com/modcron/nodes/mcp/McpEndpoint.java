@@ -59,7 +59,7 @@ public record McpEndpoint(
                 "The key agents must present, as 'Authorization: Bearer <key>'. A request without"
                     + " it, or with another, is refused (401). Use a long random key; spaces and"
                     + " line breaks around it are ignored. Kept in the"
-                    + " secrets store; never shown again, never written to a log, an error or a"
+                    + " server's encrypted secrets file; never shown again, never written to a log, an error or a"
                     + " message.")
         String key,
     @Field(
