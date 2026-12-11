@@ -192,49 +192,12 @@ class WireTest {
   void aCallTheNodeRefusesOtherwiseGivesItsMemoryBack() throws Exception {
     var weather = endpoint.deploy(tool("weather", null), a -> message("\"ok\""));
     weather.throwing = new IllegalStateException("no reply connector");
-    long[] held = {0};
-    endpoint.memory =
-        new com.modcron.node.NodeMemory() {
-          @Override
-          public com.modcron.node.MemoryLease reserve(long bytes) {
-            synchronized (held) {
-              held[0] += bytes;
-            }
-            return new com.modcron.node.MemoryLease() {
-              boolean closed;
-
-              @Override
-              public long bytes() {
-                return bytes;
-              }
-
-              @Override
-              public void grow(long more) {}
-
-              @Override
-              public com.modcron.node.Attachment attachment(String n, String t, byte[] b) {
-                throw new UnsupportedOperationException();
-              }
-
-              @Override
-              public void close() {
-                synchronized (held) {
-                  if (!closed) held[0] -= bytes;
-                  closed = true;
-                }
-              }
-            };
-          }
-
-          @Override
-          public com.modcron.node.MemoryLease reserve(long bytes, java.time.Duration wait) {
-            return reserve(bytes);
-          }
-        };
+    var memory = new CountingMemory();
+    endpoint.memory = memory;
     var r = send(modernPost("tools/call", "\"name\":\"weather\"").header("Mcp-Name", "weather"));
     assertThat(r.statusCode()).isEqualTo(500);
     assertThat(json(r).at("/error/message").asString()).contains("failed to answer");
-    assertThat(held[0]).isZero();
+    assertThat(memory.held()).isZero();
   }
 
   @Test

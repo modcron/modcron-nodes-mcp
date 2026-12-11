@@ -28,6 +28,9 @@ final class HttpFront implements AutoCloseable {
   final McpServer mcp;
   final InFlight inFlight;
 
+  /** The largest body read when none is declared (the server's listener has a setting). */
+  static final int LARGEST_BODY = 4 << 20;
+
   /**
    * A listener's budget of bytes in flight, as the server's listeners for flows keep one: a request
    * body costs three times its bytes (as text and parsed) until it is answered; a request that would
@@ -106,7 +109,12 @@ final class HttpFront implements AutoCloseable {
         return;
       }
       try {
-        answer(ex, ex.getRequestBody().readNBytes((int) Math.min(length, Integer.MAX_VALUE - 8)));
+        // no Content-Length (sent in chunks): read up to the listener's largest body, as it does
+        byte[] body =
+            declared == null
+                ? ex.getRequestBody().readNBytes(LARGEST_BODY + 1)
+                : ex.getRequestBody().readNBytes((int) Math.min(length, Integer.MAX_VALUE - 8));
+        answer(ex, body);
       } finally {
         inFlight.give(held);
       }
