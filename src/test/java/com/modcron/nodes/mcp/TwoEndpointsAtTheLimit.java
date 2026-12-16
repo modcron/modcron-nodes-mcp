@@ -70,7 +70,7 @@ public final class TwoEndpointsAtTheLimit {
       long until = System.nanoTime() + Duration.ofSeconds(20).toNanos();
       while (MemoryProbe.MEMORY.size() < 2 && System.nanoTime() < until) Thread.sleep(50);
       if (MemoryProbe.MEMORY.size() < 2) fail("the probes did not start");
-      System.out.println("working memory: " + (server.workBytes() >> 20) + " MiB");
+      System.out.println("working memory: " + (server.workBytes() >> 20) + " MB");
 
       JsonNode large = Protocol.NODES.stringNode("r".repeat(RESULT_CHARS));
       List<HttpFront> fronts = new ArrayList<>();
