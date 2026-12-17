@@ -21,7 +21,7 @@ import tools.jackson.databind.node.ObjectNode;
 @NodeType(
     id = "mcp-error",
     name = "MCP Error",
-    category = "general",
+    category = "ai",
     icon = "alert-triangle",
     simulateSafe = true,
     description =

@@ -24,7 +24,7 @@ import tools.jackson.databind.JsonNode;
 @NodeType(
     id = "mcp-tool",
     name = "MCP Tool",
-    category = "triggers",
+    category = "ai",
     icon = "tool",
     takesOutsideInput = true,
     replyConnector = true,

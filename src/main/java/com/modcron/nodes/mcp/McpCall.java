@@ -27,7 +27,7 @@ import tools.jackson.databind.node.ObjectNode;
 @NodeType(
     id = "mcp-call",
     name = "MCP Call",
-    category = "general",
+    category = "ai",
     icon = "tool",
     simulateSafe = true, // simulating lists the server's tools (it reads) and never calls one
     description =

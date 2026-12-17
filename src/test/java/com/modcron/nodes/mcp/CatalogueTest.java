@@ -52,7 +52,7 @@ class CatalogueTest {
     NodeTypeInfo tool = types.stream().filter(t -> t.id().equals("mcp-tool")).findFirst().orElseThrow();
     assertThat(tool.replyConnector()).isTrue();
     assertThat(tool.triggerable()).isTrue();
-    assertThat(tool.category()).isEqualTo("triggers");
+    assertThat(tool.category()).isEqualTo("ai");
     var endpoint = tool.fields().stream().filter(f -> f.name().equals("endpoint")).findFirst().orElseThrow();
     assertThat(endpoint.kind()).isEqualTo("service");
     assertThat(endpoint.serviceType()).isEqualTo("mcp-endpoint");
