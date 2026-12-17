@@ -29,6 +29,7 @@ import tools.jackson.databind.node.ObjectNode;
     name = "MCP Call",
     category = "general",
     icon = "tool",
+    simulateSafe = true, // simulating lists the server's tools (it reads) and never calls one
     description =
         "Calls a tool of another MCP server (an MCP server service) and passes on its result. The"
             + " arguments come from the message (by default the whole payload) and are checked"
@@ -116,7 +117,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
     RemoteServer server = host.service(config.server(), RemoteServer.class);
     if (server == null) throw new NodeError("There is no MCP server service called '" + config.server() + "'.");
     if (host.simulating()) return simulate(in, host, server, name, arguments);
-    try (McpClient client = client(host, server)) {
+    try (McpClient client = client(host, config.server(), server)) {
       McpClient.Era era = era(server, client);
       McpClient.Tool tool = tool(server, client, era, name);
       List<String> wrong = SchemaCheck.check(tool.inputSchema(), arguments);
@@ -158,7 +159,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
     shown.put("tool", name);
     shown.set("arguments", arguments);
     McpClient.Tool tool;
-    try (McpClient client = client(host, server)) {
+    try (McpClient client = client(host, host.config().server(), server)) {
       McpClient.Era era = era(server, client);
       tool = tool(server, client, era, name);
     } catch (McpClient.NoSuchTool e) {
@@ -221,10 +222,10 @@ public class McpCall implements ProcessNode<McpCall.Config> {
     return tool;
   }
 
-  private static McpClient client(NodeHost<?> host, RemoteServer server) throws NodeError {
+  private static McpClient client(NodeHost<?> host, String serviceName, RemoteServer server) throws NodeError {
     KitHttp.Builder b =
         KitHttp.of(host, McpClient.origin(server))
-            .service("The MCP server")
+            .service("the MCP server '" + serviceName.strip() + "'")
             .timeout(McpClient.SHORT_WAIT);
     if (server.key() != null && !server.key().isBlank()) b.secret(server.key().strip());
     return new McpClient(b.build(), server, host.memory());
@@ -241,7 +242,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
     if (server == null) throw new NodeError("There is no MCP server service called '" + config.server() + "'.");
     KitHttp.Builder b =
         KitHttp.builder(form.httpClient(), McpClient.origin(server))
-            .service("The MCP server")
+            .service("the MCP server '" + config.server().strip() + "'")
             .timeout(Duration.ofSeconds(4))
             .maxTries(1)
             .waits(Thread::sleep);
@@ -259,9 +260,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
   @Override
   public List<Problem> validate(Config config, DraftView draft) {
     List<Problem> problems = new ArrayList<>();
-    if (config.server() == null || config.server().isBlank()) {
-      problems.add(Problem.error("server", "Choose the MCP server whose tool is called."));
-    }
+    // (the server is a required service field: the server says "Choose … service." once)
     if (config.tool() == null || config.tool().isBlank()) {
       problems.add(Problem.error("tool", "Choose or type the tool's name."));
     }

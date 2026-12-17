@@ -76,7 +76,7 @@ class CatalogueTest {
         .isEqualTo("secret");
     NodeTypeInfo call =
         engine.monitor().nodeTypes().stream().filter(t -> t.id().equals("mcp-call")).findFirst().orElseThrow();
-    assertThat(call.simulateSafe()).isFalse();
+    assertThat(call.simulateSafe()).isTrue(); // it only lists the tools and never calls one
     var server = call.fields().stream().filter(f -> f.name().equals("server")).findFirst().orElseThrow();
     assertThat(server.serviceType()).isEqualTo("mcp-server");
     assertThat(call.fields().stream().filter(f -> f.name().equals("tool")).findFirst().orElseThrow().optionsFrom())

@@ -192,6 +192,24 @@ class McpCallTest {
   }
 
   @Test
+  void aServerNothingAnswersAtIsNamedWithItsAddressAndNoJavaName() throws Exception {
+    int port;
+    try (var s = new java.net.ServerSocket(0)) {
+      port = s.getLocalPort();
+    }
+    try (NodeHarness h = call(at("http://127.0.0.1:" + port + "/mcp", "auto"), "weather", 5)) {
+      assertThat(org.assertj.core.api.Assertions.catchThrowable(() -> h.options("tool")).getMessage())
+          .startsWith("Could not reach the MCP server 'remote' at 127.0.0.1:" + port + ": the connection was refused")
+          .doesNotContain("Exception");
+    }
+  }
+
+  @Test
+  void simulatingIsSafeBecauseItOnlyListsTheToolsAndNeverCallsOne() {
+    assertThat(McpCall.class.getAnnotation(com.modcron.node.NodeType.class).simulateSafe()).isTrue();
+  }
+
+  @Test
   void theFormListsTheServersTools() {
     try (NodeHarness h = call(at(sdk.modernUrl(), "auto"), "weather", null)) {
       assertThat(h.options("tool")).extracting(com.modcron.node.Choice::value).containsExactly("echo", "weather", "fail", "big", "slow");
@@ -250,5 +268,15 @@ class McpCallTest {
         assertThat(r.structuredContent().toString()).contains("temp");
       }
     }
+  }
+
+  @Test
+  void aNodeWithNoServiceChosenGetsOneLineAboutItFromTheDraftCheck() {
+    Throwable refused =
+        org.assertj.core.api.Assertions.catchThrowable(
+            () -> NodeHarness.of(McpCall.class).config(Map.of("server", "", "tool", "t")).start());
+    String said = String.valueOf(refused == null ? null : refused.getMessage());
+    // the server's own line only: the node adds no second "Choose … service" of its own
+    assertThat(said.split("Choose an? ", -1)).as("said once: " + said).hasSize(2);
   }
 }

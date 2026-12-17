@@ -132,4 +132,14 @@ class McpToolTest {
       assertThatThrownBy(() -> h.trigger("{\"town\":\"Leeds\"}")).hasMessageContaining("'city' is required");
     }
   }
+
+  @Test
+  void aNodeWithNoServiceChosenGetsOneLineAboutItFromTheDraftCheck() {
+    Throwable refused =
+        org.assertj.core.api.Assertions.catchThrowable(
+            () -> NodeHarness.of(McpTool.class).config(Map.of("endpoint", "", "name", "t")).start());
+    String said = String.valueOf(refused == null ? null : refused.getMessage());
+    // the server's own line only: the node adds no second "Choose … service" of its own
+    assertThat(said.split("Choose an? ", -1)).as("said once: " + said).hasSize(2);
+  }
 }

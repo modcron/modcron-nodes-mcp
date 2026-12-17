@@ -48,7 +48,7 @@ endpoint's allowed origins.
 
 ## Calling other MCP servers' tools
 
-- **MCP server** (a service): the server's address (streamable HTTP), its key (sent as `Authorization: Bearer <key>`,
+- **MCP server** (a service): the server's address (streamable HTTP; **HTTP only, not stdio**: most servers you find first are started as a program and talk stdio, so start such a server in its HTTP mode, or put an HTTP gateway in front of it; for the reference servers, `npx @modelcontextprotocol/server-everything streamableHttp`, and `npx @modelcontextprotocol/server-filesystem --transport streamable-http <folder>`; then give the service the address it prints), its key (sent as `Authorization: Bearer <key>`,
   or in a header you name) and the protocol: `auto` asks the server (`server/discover`) and uses the stateless
   revision when it can, else the earlier revisions that open with `initialize` (with the server's session, closed
   after each use).

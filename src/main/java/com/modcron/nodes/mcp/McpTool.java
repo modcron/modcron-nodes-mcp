@@ -188,9 +188,7 @@ public class McpTool
   @Override
   public List<Problem> validate(Config config, DraftView draft) {
     List<Problem> problems = new ArrayList<>();
-    if (config.endpoint() == null || config.endpoint().isBlank()) {
-      problems.add(Problem.error("endpoint", "Choose the MCP endpoint this tool is offered on."));
-    }
+    // (the endpoint is a required service field: the server says "Choose … service." once)
     String name = config.nameStripped();
     if (name.isEmpty()) {
       problems.add(Problem.error("name", "A tool name is required."));

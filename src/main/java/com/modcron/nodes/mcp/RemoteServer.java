@@ -13,7 +13,9 @@ import com.modcron.node.ServiceType;
         "An MCP server elsewhere (any program that offers tools over the Model Context Protocol,"
             + " streamable HTTP) whose tools MCP Call nodes call. It speaks the stateless revision"
             + " (2026-07-28) and, by default, falls back to the earlier revisions that open with"
-            + " 'initialize'.",
+            + " 'initialize'. It speaks HTTP only, not stdio: a server that starts as a program"
+            + " on the command line (most examples) must be started in its HTTP mode, or have an"
+            + " HTTP gateway in front of it.",
     icon = "plug")
 public record RemoteServer(
     @Field(
