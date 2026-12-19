@@ -113,7 +113,7 @@ final class McpServer {
         Protocol.error(
             null,
             Protocol.INVALID_REQUEST,
-            "The request is larger than " + MAX_BODY_BYTES / 1024 + " KiB, which this endpoint takes at most."));
+            "The request is larger than " + MAX_BODY_BYTES / 1024 + " KB, which this endpoint takes at most."));
   }
 
   private void answer(HttpRequest request, PendingReply reply) {

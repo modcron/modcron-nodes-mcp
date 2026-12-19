@@ -164,7 +164,7 @@ class ClientPaceRobustnessTest {
     long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (memory.held() != 0 && System.nanoTime() < until) Thread.sleep(20);
     assertThat(memory.held()).isZero();
-    assertThat(memory.peak()).as("the 3 MiB result was never built for nobody").isLessThan(1L << 20);
+    assertThat(memory.peak()).as("the 3 MB result was never built for nobody").isLessThan(1L << 20);
     assertThat(sent).isNotDone();
   }
 

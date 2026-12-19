@@ -162,7 +162,7 @@ class InputRobustnessTest {
             .build();
     HttpResponse<String> r = HTTP.send(chunked, HttpResponse.BodyHandlers.ofString());
     assertThat(r.statusCode()).isEqualTo(413);
-    assertThat(r.body()).contains("KiB");
+    assertThat(r.body()).contains("KB");
     // multi-byte text under the cap in characters, over it in bytes
     String wide = "{\"x\":\"" + "é".repeat(McpServer.MAX_BODY_BYTES / 2 + 10) + "\"}";
     assertThat(post(wide, "tools/list", null).statusCode()).isEqualTo(413);

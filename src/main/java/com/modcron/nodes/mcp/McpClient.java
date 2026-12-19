@@ -420,7 +420,7 @@ final class McpClient implements AutoCloseable {
       lease = memory.reserve(cost);
     } catch (Overloaded e) {
       throw new NodeError(
-          "The MCP server's answer (" + (text.length() >> 10) + " KiB) is more than this server can read just now: " + e.getMessage());
+          "The MCP server's answer (" + (text.length() >> 10) + " KB) is more than this server can read just now: " + e.getMessage());
     }
     try (lease) {
       return Protocol.JSON.readTree(text);

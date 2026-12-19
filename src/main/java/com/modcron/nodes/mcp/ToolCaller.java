@@ -163,7 +163,7 @@ final class ToolCaller implements HeldCaller {
   }
 
   private static String size(long bytes) {
-    return bytes >= 1 << 20 ? (bytes >> 20) + " MiB" : Math.max(1, bytes >> 10) + " KiB";
+    return bytes >= 1 << 20 ? (bytes >> 20) + " MB" : Math.max(1, bytes >> 10) + " KB";
   }
 
   @Override
