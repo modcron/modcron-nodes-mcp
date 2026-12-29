@@ -29,7 +29,7 @@
          helpers (small heap, smallest server) for the tests. -->
     <kit.version>0.1.0-SNAPSHOT</kit.version>
     <asm.version>9.11.1</asm.version>
-    <jackson.version>3.3.0</jackson.version>
+    <jackson.version>3.3.1</jackson.version>
     <mcp-sdk.version>2.2.0</mcp-sdk.version>
     <pmd.version>7.30.0</pmd.version>
   </properties>
