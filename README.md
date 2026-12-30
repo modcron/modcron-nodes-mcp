@@ -121,9 +121,10 @@ a text, or a tool result (`{"content": [...]}`), is sent as the answer, so a flo
   in the plugin's data folder) and the alarm says why; a call then goes to the flow, and MCP Call's words reach
   the agent. Before any list was read, nothing is offered.
   To see changes sooner, set **Read the tools every** lower (1 minute at the least). The bridge does not hear a
-  server's `notifications/tools/list_changed`: it holds no open connection to the server (each read is one
-  request, or a session closed right after it), so there is nothing such a notice could arrive on; the next
-  read finds the change.
+  server's `notifications/tools/list_changed`: it holds no open connection to the server (each read is a few
+  short requests, or a session closed right after them), so there is nothing such a notice could arrive on; the
+  next read finds the change. A deploy of the bridge's flow, a reset and a server start read the list at once;
+  an enable reads it within a minute.
 - **Limits:** the endpoint's calls a minute count bridge calls too; the remote server's own limits come back as
   MCP Call's words (a call is sent once, never again); the wait: give the MCP Call a shorter wait than the bridge
   (the draft check warns when it is not).
