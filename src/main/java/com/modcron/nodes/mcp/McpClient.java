@@ -540,7 +540,7 @@ final class McpClient implements AutoCloseable {
           new KeyRefused(
               "Send the message again in a minute, or sign the service in again in Settings ›"
                   + " Services if this goes on: the MCP server refused the sign-in (" + status
-                  + "), so the tool was not run, and it was renewed a moment ago, so it was not"
+                  + "), so the tool was not run, and the sign-in was renewed a moment ago, so it was not"
                   + " renewed again.");
       case CANNOT ->
           new KeyRefused(
@@ -549,7 +549,7 @@ final class McpClient implements AutoCloseable {
       case RENEWED_ONE_REFUSED ->
           new KeyRefused(
               "Sign the service in again in Settings › Services: the MCP server refused the sign-in ("
-                  + status + ") also once it was renewed, so nothing was done.");
+                  + status + ") even after Modcron renewed it, so the tool was not run.");
     };
   }
 
