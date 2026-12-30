@@ -62,8 +62,13 @@ final class McpClient implements AutoCloseable {
     LEGACY
   }
 
-  /** One tool as the server lists it. */
-  record Tool(String name, String description, JsonNode inputSchema) {}
+  /**
+   * One tool as the server lists it.
+   *
+   * @param definition the tool's whole entry in the server's list, as sent (title, annotations,
+   *     output schema and anything else the server gives): an MCP Bridge offers it on
+   */
+  record Tool(String name, String description, JsonNode inputSchema, JsonNode definition) {}
 
   /** The tools a server lists, and how long the list may be kept (milliseconds). */
   record Tools(List<Tool> tools, long keepMillis) {
@@ -291,7 +296,7 @@ final class McpClient implements AutoCloseable {
         JsonNode result = s.request("tools/list", params, null, Map.of(), SHORT_WAIT);
         for (JsonNode t : result.path("tools")) {
           if (t.path("name").isString()) {
-            tools.add(new Tool(t.get("name").stringValue(), t.path("description").asString(""), t.path("inputSchema")));
+            tools.add(new Tool(t.get("name").stringValue(), t.path("description").asString(""), t.path("inputSchema"), t));
           }
         }
         if (era == Era.MODERN && result.path("ttlMs").isNumber()) {
