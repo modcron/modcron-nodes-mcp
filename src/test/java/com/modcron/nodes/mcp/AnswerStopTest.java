@@ -109,11 +109,10 @@ class AnswerStopTest {
             .config(Map.of("server", "remote", "tool", "big"))
             .start()) {
       if (past == 0) {
-        // read whole: what stops it then is the engine's own limit on a form's list, after the read
-        assertThatThrownBy(() -> h.options("tool"))
-            .hasMessageContaining("more than a form can show")
-            .message()
-            .doesNotContain("larger than 10 MB");
+        // read whole: the tool is chosen from, its description cut for the form (McpCall.choiceWords)
+        var choices = h.options("tool");
+        org.assertj.core.api.Assertions.assertThat(choices).extracting(com.modcron.node.Choice::value).containsExactly("big");
+        org.assertj.core.api.Assertions.assertThat(choices.getFirst().description()).hasSize(McpCall.CHOICE_WORDS);
       } else {
         assertThatThrownBy(() -> h.options("tool")).hasMessageContaining("larger than 10 MB");
       }
