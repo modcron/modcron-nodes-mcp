@@ -106,6 +106,13 @@ class McpCallFromMessageTest {
     assertThat(new McpCall.Config("broker", null, "x", null, null).waitOrDefault()).isEqualTo(60);
   }
 
+  @Test
+  void aLongDescriptionIsCutInTheFormsChoicesSoAListOfManyStillFits() {
+    assertThat(McpCall.choiceWords("d".repeat(5000))).hasSize(McpCall.CHOICE_WORDS).endsWith("…");
+    assertThat(McpCall.choiceWords(" Short. ")).isEqualTo("Short.");
+    assertThat(McpCall.choiceWords(" ")).isNull();
+  }
+
   // ---------------------------------------------------------------- draft checks
 
   static DraftView draft(Map<String, List<JsonNode>> others, List<JsonNode> members, boolean replyConnected) {

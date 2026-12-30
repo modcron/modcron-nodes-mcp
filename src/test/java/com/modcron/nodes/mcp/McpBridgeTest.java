@@ -208,7 +208,7 @@ class McpBridgeTest {
     own.close();
     try (NodeHarness h = started(bridge(server, config(null, "get_quote")).pluginData(data))) {
       assertThat(names(h)).containsExactly("get_quote");
-      assertThat(h.awaitAlarm().text()).contains("The list read ").contains("is offered meanwhile");
+      assertThat(h.awaitAlarm().text()).containsPattern("The list read \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC is offered meanwhile");
     }
   }
 
@@ -225,6 +225,77 @@ class McpBridgeTest {
     }
     try (var files = Files.walk(data)) {
       assertThat(files.filter(f -> f.toString().endsWith(".json")).toList()).hasSize(1);
+    }
+  }
+
+  @Test
+  void aReadThatEndsAfterTheNodeWasReplacedDoesNotPutBackItsOldList(@TempDir Path data) throws Exception {
+    try (StandInRemote own = new StandInRemote()) {
+      java.util.concurrent.CountDownLatch held = own.holdNextList();
+      try (NodeHarness old = bridge(own.modern(), config(null, "get_quote")).pluginData(data).start()) {
+        old.advance(Duration.ofSeconds(1)); // its read starts, and waits at the server
+        // the node redeployed with one more tool ticked: the new instance starts while the old read is under way
+        try (NodeHarness now = started(bridge(own.modern(), config(null, "get_quote", "place_order")).pluginData(data))) {
+          assertThat(names(now)).containsExactly("get_quote", "place_order");
+          held.countDown(); // the old read ends now
+          // the old read has ended once its node says what it did with the list: dropped (or, the fault, put)
+          awaitLog(old, "the tools of the MCP server");
+          assertThat(names(now)).containsExactly("get_quote", "place_order");
+          assertThat(old.log()).anyMatch(l -> l.contains("ended after this node was stopped; its list is dropped"));
+        }
+      }
+      // the kept list is the new instance's, not the one the old read brought
+      try (var files = Files.walk(data)) {
+        Path kept = files.filter(f -> f.toString().endsWith(".json")).findFirst().orElseThrow();
+        assertThat(Protocol.JSON.readTree(Files.readAllBytes(kept)).path("ticked").toString())
+            .isEqualTo("[\"get_quote\",\"place_order\"]");
+      }
+    }
+  }
+
+  @Test
+  void aFailedReadIsTriedAgainWithinMinutesNotAtTheIntervalAndTheLogSaysSoOnceEachWay() throws Exception {
+    try (StandInRemote own = new StandInRemote()) {
+      own.refusing = true;
+      Map<String, Object> config = config(null, "get_quote");
+      config.put("readMinutes", 60);
+      try (NodeHarness h = started(bridge(own.modern(), config))) {
+        int refused = own.refused.get();
+        h.advance(Duration.ofMinutes(1)); // the first retry, a minute after
+        awaitCount(own.refused, refused + 1);
+        h.advance(Duration.ofMinutes(2)); // the second, two minutes after that
+        awaitCount(own.refused, refused + 2);
+        own.refusing = false;
+        h.advance(Duration.ofMinutes(4)); // the third works
+        awaitLog(h, "can be read again");
+        assertThat(names(h)).containsExactly("get_quote");
+        assertThat(h.log().stream().filter(l -> !l.startsWith("node-alarm") && l.contains("could not be read")))
+            .hasSize(2); // once when it began, once when it ended; the alarm's own events aside
+      }
+    }
+  }
+
+  static void awaitLog(NodeHarness h, String words) {
+    long end = System.nanoTime() + Duration.ofSeconds(30).toNanos(); // a hang bound, not a time check
+    while (h.log().stream().noneMatch(l -> l.contains(words))) {
+      if (System.nanoTime() > end) throw new AssertionError("No '" + words + "' in the log in 30 s: " + h.log());
+      sleep();
+    }
+  }
+
+  static void awaitCount(java.util.concurrent.atomic.AtomicInteger n, int atLeast) {
+    long end = System.nanoTime() + Duration.ofSeconds(30).toNanos(); // a hang bound, not a time check
+    while (n.get() < atLeast) {
+      if (System.nanoTime() > end) throw new AssertionError("Count " + n.get() + ", not " + atLeast + ", in 30 s");
+      sleep();
+    }
+  }
+
+  private static void sleep() {
+    try {
+      Thread.sleep(5);
+    } catch (InterruptedException e) {
+      throw new AssertionError(e);
     }
   }
 

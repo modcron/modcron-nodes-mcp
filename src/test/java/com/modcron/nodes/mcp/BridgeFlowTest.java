@@ -88,12 +88,17 @@ class BridgeFlowTest {
    * error output goes through MCP Error (or straight, with {@code errorStraight}).
    */
   void bridge(String prefix, List<String> ticked, UnaryOperator<JsonNode> between, boolean errorStraight) throws Exception {
+    bridge(prefix, ticked, between, errorStraight ? m -> m : null);
+  }
+
+  /** As above; {@code afterError} is the node on MCP Call's error output (null: MCP Error). */
+  void bridge(String prefix, List<String> ticked, UnaryOperator<JsonNode> between, UnaryOperator<Message> afterError) throws Exception {
     McpBridge.Config config = new McpBridge.Config("home", "broker", ticked, prefix, 20, null);
     JsonNode shown = new McpBridge().shown(config);
     String id = "bridge-" + prefix;
     BridgeTools.Listing listing = McpBridge.listingOf(config, read(remote.modern()), Instant.now());
-    FlowMember member = new FlowMember(id, shown, between, errorStraight);
-    BridgeTools.put("ns", id, member, listing);
+    FlowMember member = new FlowMember(id, shown, between, afterError);
+    BridgeTools.claim("ns", id, member, listing);
     endpoint.bridges = () -> BridgedTool.of(member, shown, BridgeTools.get("ns", id));
   }
 
@@ -102,13 +107,13 @@ class BridgeFlowTest {
     final String id;
     final JsonNode shown;
     final UnaryOperator<JsonNode> between;
-    final boolean errorStraight;
+    final UnaryOperator<Message> afterError;
 
-    FlowMember(String id, JsonNode shown, UnaryOperator<JsonNode> between, boolean errorStraight) {
+    FlowMember(String id, JsonNode shown, UnaryOperator<JsonNode> between, UnaryOperator<Message> afterError) {
       this.id = id;
       this.shown = shown;
       this.between = between;
-      this.errorStraight = errorStraight;
+      this.afterError = afterError;
     }
 
     @Override
@@ -140,7 +145,7 @@ class BridgeFlowTest {
         if (out != null) return out;
         Message failed = mcpCall.poll("error", Duration.ofMillis(20));
         if (failed != null) {
-          if (errorStraight) return failed;
+          if (afterError != null) return afterError.apply(failed);
           mcpError.send(failed);
           return mcpError.next("out");
         }
@@ -241,6 +246,25 @@ class BridgeFlowTest {
     CallToolResult r = agent.tool("broker_get_quote").arguments(Map.of("symbol", "AAPL")).call();
     assertThat(r.isError()).isTrue();
     assertThat(text(r)).startsWith("MCP Call failed: ").doesNotContain("AAPL\"");
+  }
+
+  @Test
+  void aNodeAfterAFailedCallMayAnswerForItWithATextOrAToolResult() throws Exception {
+    // the error record stays on the message through every later node: the answer made after it counts
+    bridge("broker_", List.of("get_quote"), a -> a,
+        failed -> failed.withPayload(Protocol.JSON.readTree("\"The last known price of AAPL is 99.\"")));
+    remote.refusing = true; // MCP Call fails: the server no longer takes the key
+    CallToolResult text = agent.tool("broker_get_quote").arguments(Map.of("symbol", "AAPL")).call();
+    assertThat(text.isError()).isNotEqualTo(Boolean.TRUE);
+    assertThat(text(text)).isEqualTo("The last known price of AAPL is 99.");
+
+    remote.refusing = false; // the bridge reads its list
+    bridge("broker_", List.of("get_quote"), a -> a, failed -> failed.withPayload(Protocol.JSON.readTree(
+        "{\"content\":[{\"type\":\"text\",\"text\":\"Closed for the night.\"}]}")));
+    remote.refusing = true;
+    CallToolResult result = agent.tool("broker_get_quote").arguments(Map.of("symbol", "AAPL")).call();
+    assertThat(result.isError()).isNotEqualTo(Boolean.TRUE);
+    assertThat(text(result)).isEqualTo("Closed for the night.");
   }
 
   @Test

@@ -35,12 +35,16 @@ final class ToolResults {
   }
 
   /**
-   * @param errorRecordIsToolError a reply that carries an error record and is not flagged becomes a
-   *     tool error in the error's words, not a result made of its payload
+   * @param errorRecordIsToolError a reply that carries an error record, is not flagged and whose
+   *     payload could still be the call's arguments (none, or an object that is not a tool result)
+   *     becomes a tool error in the error's words, not a result made of its payload. A text or a tool
+   *     result is the answer a node after the failure made, and is sent as it is: the record stays
+   *     on a message through every later node, so a flow that repairs a failed call could not
+   *     answer otherwise.
    */
   static ObjectNode fromReply(Message reply, String errorFlagPath, boolean errorRecordIsToolError) {
     boolean flagged = isFlagged(reply, errorFlagPath);
-    if (!flagged && errorRecordIsToolError && reply.error() != null) {
+    if (!flagged && errorRecordIsToolError && reply.error() != null && couldBeArguments(reply.payload())) {
       ErrorRecord e = reply.error();
       String what = e.what() == null || e.what().isBlank() ? "it failed." : e.what().strip();
       String node = e.nodeName() == null || e.nodeName().isBlank() ? "A node of the tool's flow" : e.nodeName().strip();
@@ -72,6 +76,11 @@ final class ToolResults {
       }
     }
     return result;
+  }
+
+  /** No payload, or an object that is not a tool result: what a failed node received, unchanged. */
+  static boolean couldBeArguments(JsonNode payload) {
+    return payload == null || payload.isNull() || payload.isMissingNode() || (payload.isObject() && !isToolResult(payload));
   }
 
   /** An object whose {@code content} is a list of content blocks, each with a type. */

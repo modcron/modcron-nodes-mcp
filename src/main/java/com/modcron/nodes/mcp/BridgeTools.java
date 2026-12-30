@@ -55,9 +55,22 @@ final class BridgeTools {
     return namespaceId + "\n" + nodeId;
   }
 
-  /** @param owner the running node instance: only it removes the entry again */
-  static void put(String namespaceId, String nodeId, Object owner, Listing listing) {
+  /**
+   * Claims the entry for a node instance that starts, with the list it starts with: from here only
+   * it replaces or removes it.
+   */
+  static void claim(String namespaceId, String nodeId, Object owner, Listing listing) {
     LISTINGS.put(key(namespaceId, nodeId), new Entry(owner, listing));
+  }
+
+  /**
+   * Replaces the list if {@code owner} holds the entry; false (nothing changed) otherwise. A read
+   * still under way when its instance is stopped (a stop does not wait for it) finishes after the
+   * new instance has claimed the entry, and must not put back the old list.
+   */
+  static boolean replace(String namespaceId, String nodeId, Object owner, Listing listing) {
+    Entry ours = new Entry(owner, listing);
+    return LISTINGS.computeIfPresent(key(namespaceId, nodeId), (k, e) -> e.owner() == owner ? ours : e) == ours;
   }
 
   /** The node's listing; {@link Listing#NONE} when it has none (not running, or nothing read). */

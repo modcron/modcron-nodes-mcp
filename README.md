@@ -92,7 +92,10 @@ the agent and that server: to log each call, change an argument, refuse a call, 
 
 Wired straight to MCP Call and back, the bridge passes everything through: the agent gets the remote tool's
 result as it is (text, images, audio, resource links, structured content) and its tool errors in the remote
-server's own words.
+server's own words. A message that reaches the reply connector from an error output (MCP Call could not reach the
+server, a node refused) is a tool error in that error's words, unless a node after the failure made an answer:
+a text, or a tool result (`{"content": [...]}`), is sent as the answer, so a flow may answer for a failed call
+("the last known price is …").
 
 - **Settings:** the endpoint, the MCP server, the **tools to offer** (ticked from the server's list; **none is
   offered until ticked**; a tool that does not say it only reads is marked *changes things* in the list), a

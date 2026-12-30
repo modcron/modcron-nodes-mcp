@@ -164,6 +164,22 @@ public class McpBridge
 
   private volatile Registration reads;
 
+  private volatile Registration retries;
+
+  /** How often a failed read is looked at again; the first retry comes after it. */
+  static final Duration RETRY_TICK = Duration.ofMinutes(1);
+
+  /** The longest wait before a failed read is tried again (the interval wins when shorter). */
+  static final Duration MAX_RETRY_WAIT = Duration.ofMinutes(5);
+
+  private final java.util.concurrent.atomic.AtomicBoolean reading = new java.util.concurrent.atomic.AtomicBoolean();
+
+  /** Since when reads fail (null: the last read worked), when to try again, and the wait before it. */
+  private volatile Instant troubleSince;
+
+  private volatile Instant nextTry;
+  private volatile Duration retryWait;
+
   /** Counted down at stop: ends a wait between tries of a read. */
   private final java.util.concurrent.CountDownLatch stopping = new java.util.concurrent.CountDownLatch(1);
   private volatile String namespaceId;
@@ -182,11 +198,17 @@ public class McpBridge
     namespaceId = host.node().namespaceId();
     nodeId = host.node().id();
     BridgeTools.Listing saved = readSaved(host);
-    BridgeTools.put(namespaceId, nodeId, this, saved);
+    BridgeTools.claim(namespaceId, nodeId, this, saved);
     status(host, saved);
     // the first read at once (after start returns), then at the interval
     reads = host.schedule()
         .every(Duration.ofMinutes(host.config().readMinutesOrDefault()), Instant.EPOCH, run -> read(host));
+    // after a failed read, tries again sooner than the interval: a server down for a moment, a key
+    // corrected
+    retries = host.schedule().every(RETRY_TICK, run -> {
+      Instant next = nextTry;
+      if (next != null && !host.now().isBefore(next)) read(host);
+    });
   }
 
   @Override
@@ -194,11 +216,25 @@ public class McpBridge
     stopping.countDown();
     Registration r = reads;
     if (r != null) r.close();
+    Registration t = retries;
+    if (t != null) t.close();
     if (namespaceId != null) BridgeTools.remove(namespaceId, nodeId, this);
   }
 
-  /** One read of the remote list: the ticked tools it has go to the endpoint, and are saved. */
+  /**
+   * One read of the remote list: the ticked tools it has go to the endpoint, and are saved. One read
+   * at a time: a tick that comes while one is under way does nothing.
+   */
   void read(TriggerHost<Config> host) {
+    if (!reading.compareAndSet(false, true)) return;
+    try {
+      readNow(host);
+    } finally {
+      reading.set(false);
+    }
+  }
+
+  private void readNow(TriggerHost<Config> host) {
     Config config = host.config();
     BridgeTools.Listing listing;
     try {
@@ -210,17 +246,24 @@ public class McpBridge
       }
       listing = listingOf(config, tools, host.now());
     } catch (NodeError e) {
-      BridgeTools.Listing last = BridgeTools.get(namespaceId, nodeId);
-      String offered = last.readAt() == null
-          ? "Nothing is offered until a read works."
-          : "The list read " + last.readAt() + " is offered meanwhile.";
-      host.alarm(alarmWords("Check the MCP server service '" + config.server() + "': its tools could not be read. "
-          + offered + " " + e.getMessage()));
-      host.log().warn("Read the tools of the MCP server '" + config.server() + "': they could not be read: " + e.getMessage());
+      if (stopping.getCount() == 0) return; // stopped meanwhile: a new instance says what it finds
+      failed(host, config, e);
       return;
     }
     BridgeTools.Listing before = BridgeTools.get(namespaceId, nodeId);
-    BridgeTools.put(namespaceId, nodeId, this, listing);
+    if (!BridgeTools.replace(namespaceId, nodeId, this, listing)) {
+      host.log().info("A read of the tools of the MCP server '" + config.server() + "' ended after this node was"
+          + " stopped; its list is dropped.");
+      return;
+    }
+    Instant troubled = troubleSince;
+    troubleSince = null;
+    nextTry = null;
+    retryWait = null;
+    if (troubled != null) {
+      host.log().info("The tools of the MCP server '" + config.server() + "' can be read again (they could not be"
+          + " read from " + when(troubled) + ").");
+    }
     if (before.readAt() == null || !before.tools().equals(listing.tools()) || !before.gone().equals(listing.gone())) {
       save(host, config, listing); // written only when it changed: a read every few minutes, a file kept
       host.log().info("Read the tools of the MCP server '" + config.server() + "': " + listing.tools().size() + " of "
@@ -234,6 +277,36 @@ public class McpBridge
     }
     status(host, listing);
   }
+
+  /**
+   * A read that failed: the alarm says what to check, the next try comes sooner than the interval
+   * (1, 2, 4, then every 5 minutes), and the log says so once, when the trouble begins.
+   */
+  private void failed(TriggerHost<Config> host, Config config, NodeError e) {
+    BridgeTools.Listing last = BridgeTools.get(namespaceId, nodeId);
+    String offered = last.readAt() == null
+        ? "Nothing is offered until a read works."
+        : "The list read " + when(last.readAt()) + " is offered meanwhile.";
+    host.alarm(alarmWords("Check the MCP server service '" + config.server() + "': its tools could not be read. "
+        + offered + " " + e.getMessage()));
+    Duration wait = retryWait == null ? RETRY_TICK : retryWait.multipliedBy(2);
+    if (wait.compareTo(MAX_RETRY_WAIT) > 0) wait = MAX_RETRY_WAIT;
+    retryWait = wait;
+    nextTry = host.now().plus(wait);
+    if (troubleSince == null) {
+      troubleSince = host.now();
+      host.log().warn("Read the tools of the MCP server '" + config.server() + "': they could not be read, and the"
+          + " node tries again within " + MAX_RETRY_WAIT.toMinutes() + " minutes: " + e.getMessage());
+    }
+  }
+
+  /** A time for people: to the minute, in UTC. */
+  static String when(Instant t) {
+    return WHEN.format(t);
+  }
+
+  private static final java.time.format.DateTimeFormatter WHEN =
+      java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(java.time.ZoneOffset.UTC);
 
   /**
    * A client for reading the list, with the trigger's own waits between tries (only a processing
@@ -263,7 +336,7 @@ public class McpBridge
     if (listing.readAt() == null) {
       host.statusText("No list read yet from '" + host.config().server() + "': nothing is offered.");
     } else {
-      host.statusText("Offers " + listing.tools().size() + " of " + ticked + " ticked tools; read " + listing.readAt() + ".");
+      host.statusText("Offers " + listing.tools().size() + " of " + ticked + " ticked tools; read " + when(listing.readAt()) + ".");
     }
   }
 
@@ -439,7 +512,7 @@ public class McpBridge
     for (McpClient.Tool t : McpCall.formTools(config.server(), form)) {
       if (choices.size() >= 1000) break;
       String label = changesThings(t.definition()) ? t.name() + " · changes things" : t.name();
-      choices.add(new Choice(t.name(), label, t.description().isBlank() ? null : t.description()));
+      choices.add(new Choice(t.name(), label, McpCall.choiceWords(t.description())));
     }
     return choices;
   }

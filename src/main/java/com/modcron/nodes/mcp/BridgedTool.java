@@ -58,7 +58,7 @@ final class BridgedTool implements OfferedTool {
       if (r == null) {
         why = listing.readAt() == null
             ? "The tools of the MCP server '" + server + "' have not been read yet, so '" + prefix + remoteName
-                + "' did not run. Try again in a minute."
+                + "' did not run. Try again in a few minutes."
             : "The MCP server '" + server + "' no longer offers the tool '" + remoteName + "', so '" + prefix + remoteName
                 + "' did not run. List the tools again.";
       }

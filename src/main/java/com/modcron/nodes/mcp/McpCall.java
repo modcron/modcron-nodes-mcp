@@ -295,9 +295,23 @@ public class McpCall implements ProcessNode<McpCall.Config> {
     List<Choice> choices = new ArrayList<>();
     for (McpClient.Tool t : formTools(config.server(), form)) {
       if (choices.size() >= 1000) break;
-      choices.add(new Choice(t.name(), t.name(), t.description().isBlank() ? null : t.description()));
+      choices.add(new Choice(t.name(), t.name(), choiceWords(t.description())));
     }
     return choices;
+  }
+
+  /** At most this many characters of a tool's description go with its choice in a form. */
+  static final int CHOICE_WORDS = 300;
+
+  /**
+   * A tool's description for its choice in a form: cut at {@link #CHOICE_WORDS}, since the form
+   * refuses a whole list past its size limit, and a server with many long descriptions could then
+   * not be chosen from at all. Null when there is none.
+   */
+  static String choiceWords(String description) {
+    if (description == null || description.isBlank()) return null;
+    String d = description.strip();
+    return d.length() <= CHOICE_WORDS ? d : d.substring(0, CHOICE_WORDS - 1) + "…";
   }
 
   /** A service's tools, read live for a form: one try, a short wait. */

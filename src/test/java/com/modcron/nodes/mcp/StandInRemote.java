@@ -68,6 +68,26 @@ final class StandInRemote implements AutoCloseable {
   final List<Map<String, Object>> arguments = new CopyOnWriteArrayList<>();
   private final List<McpSyncTool> tools = new CopyOnWriteArrayList<>();
 
+  /** While true, every request is refused as without the key (401): a key the server no longer takes. */
+  volatile boolean refusing;
+
+  /** The requests refused with 401. */
+  final AtomicInteger refused = new AtomicInteger();
+
+  /** Lists answered. */
+  final AtomicInteger lists = new AtomicInteger();
+
+  /** When set, the next tools/list waits for it before it answers, once. */
+  private final java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch> hold =
+      new java.util.concurrent.atomic.AtomicReference<>();
+
+  /** The next tools/list of the stateless kind waits until the latch given back is counted down. */
+  java.util.concurrent.CountDownLatch holdNextList() {
+    java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+    hold.set(l);
+    return l;
+  }
+
   /** The WWW-Authenticate header of a 401: one of the two shapes the real servers send. */
   volatile String challenge =
       "Bearer resource_metadata=\"http://127.0.0.1/mcp/.well-known/oauth-protected-resource\"";
@@ -157,7 +177,17 @@ final class StandInRemote implements AutoCloseable {
   private final class Tools implements McpSyncToolRepository {
     @Override
     public ToolsPage list(McpRequestContext ctx, String cursor) {
-      return ToolsPage.of(tools.stream().map(McpSyncTool::definition).toList());
+      List<Tool> now = tools.stream().map(McpSyncTool::definition).toList(); // the list as it is when asked
+      java.util.concurrent.CountDownLatch l = hold.getAndSet(null);
+      if (l != null) {
+        try {
+          l.await(30, java.util.concurrent.TimeUnit.SECONDS); // a hang bound
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+      lists.incrementAndGet();
+      return ToolsPage.of(now);
     }
 
     @Override
@@ -179,7 +209,8 @@ final class StandInRemote implements AutoCloseable {
 
       @Override
       protected void service(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        if (!("Bearer " + KEY).equals(req.getHeader("Authorization"))) {
+        if (refusing || !("Bearer " + KEY).equals(req.getHeader("Authorization"))) {
+          refused.incrementAndGet();
           resp.setStatus(401);
           resp.setHeader("WWW-Authenticate", challenge);
           resp.setContentType("application/json");
