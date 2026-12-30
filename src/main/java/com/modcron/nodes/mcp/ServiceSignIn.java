@@ -6,14 +6,18 @@ import com.modcron.node.FormView;
 import com.modcron.node.NeedsSigningIn;
 import com.modcron.node.NodeError;
 import com.modcron.node.NodeHost;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The access token of a service that signs in, for one client: the server's current one, and once
  * the remote server has refused it (401), a renewed one. The server keeps, refreshes and renews
  * the sign-in; this only asks it.
  *
- * <p>A client renews at most once: the server's renewal gives the current token again when the
- * sign-in was renewed a moment ago, so asking again in a loop gains nothing.
+ * <p>A client renews at most once. The server's renewal gives the current token again when the
+ * sign-in was renewed a moment ago, so a token back unchanged is not called renewed. A renewed token
+ * that is refused as well (in this client or at a later message) means the sign-in itself is no
+ * longer good: someone must sign the service in again, and asking again would only loop.
  */
 final class ServiceSignIn implements Tokens {
   /** Where the tokens come from: a running node's host, or a configuration form. */
@@ -21,21 +25,54 @@ final class ServiceSignIn implements Tokens {
     String current() throws NodeError;
 
     String renewed() throws NodeError;
+
+    /** Whether {@link #renewed} can give another token than {@link #current} (a form cannot). */
+    default boolean renews() {
+      return true;
+    }
   }
 
+  /** What a renewal after a refused token came to. */
+  enum Renewal {
+    /** Another token: the next message uses it. */
+    RENEWED,
+    /** The same token back (renewed a moment ago): nothing new to try now. */
+    UNCHANGED,
+    /** The refused token was itself a renewed one: the sign-in needs a person. */
+    RENEWED_ONE_REFUSED,
+    /** This source cannot renew (a configuration form). */
+    CANNOT
+  }
+
+  /**
+   * By service, a digest of the last token a renewal gave, until a call with it works: one refused
+   * again means the sign-in, not the token, is no longer good. Never the token itself. One entry per
+   * service that signs in, so it stays as small as the services.
+   */
+  private static final Map<String, String> RENEWED = new ConcurrentHashMap<>();
+
   private final String service;
+  private final String key;
   private final Source source;
   private boolean refused;
   private boolean renewed;
+  private String lastGiven;
 
-  ServiceSignIn(String service, Source source) {
+  /** @param key what tells this service from another of the same name (its address) */
+  ServiceSignIn(String service, String key, Source source) {
     this.service = service;
+    this.key = service + " " + key;
     this.source = source;
   }
 
-  static ServiceSignIn of(NodeHost<?> host, String service) {
+  ServiceSignIn(String service, Source source) {
+    this(service, "", source);
+  }
+
+  static ServiceSignIn of(NodeHost<?> host, String service, String address) {
     return new ServiceSignIn(
         service,
+        address,
         new Source() {
           @Override
           public String current() throws NodeError {
@@ -50,9 +87,10 @@ final class ServiceSignIn implements Tokens {
   }
 
   /** A form cannot ask for a renewal: it gets the current token again. */
-  static ServiceSignIn of(FormView form, String service) {
+  static ServiceSignIn of(FormView form, String service, String address) {
     return new ServiceSignIn(
         service,
+        address,
         new Source() {
           @Override
           public String current() throws NodeError {
@@ -63,6 +101,11 @@ final class ServiceSignIn implements Tokens {
           public String renewed() throws NodeError {
             return form.accessToken(service);
           }
+
+          @Override
+          public boolean renews() {
+            return false;
+          }
         });
   }
 
@@ -71,9 +114,13 @@ final class ServiceSignIn implements Tokens {
     try {
       if (refused && !renewed) {
         renewed = true;
-        return source.renewed();
+        String r = source.renewed();
+        if (source.renews() && !r.equals(lastGiven)) RENEWED.put(key, digest(r));
+        lastGiven = r;
+        return r;
       }
-      return source.current();
+      lastGiven = source.current();
+      return lastGiven;
     } catch (NeedsSigningIn e) {
       throw e;
     } catch (NodeError e) {
@@ -100,16 +147,38 @@ final class ServiceSignIn implements Tokens {
   }
 
   /**
-   * After a 401 to a call that is not sent again (a tool call): renews now, unless this client
-   * already did, so the next message has a fresh token.
-   *
-   * @return true if it renewed now; false if a renewed token was refused too
-   * @throws NeedsSigningIn when the sign-in cannot be renewed
+   * A tool call with the current token was answered: a renewed token that works is no longer
+   * suspect. Only a tool call counts, as some servers answer the requests that only read without
+   * looking at the token.
    */
-  synchronized boolean renewAfterRefusal() throws NodeError {
-    if (renewed) return false;
+  synchronized void worked() {
+    if (lastGiven != null) RENEWED.remove(key, digest(lastGiven));
+  }
+
+  /**
+   * After a 401 to a call that is not sent again (a tool call), or once the kit's own renewal was
+   * refused too: renews now if that can still help, so the next message has a fresh token.
+   *
+   * @throws NeedsSigningIn when the sign-in cannot be renewed
+   * @throws TokenUnavailable when the provider cannot be reached now
+   */
+  synchronized Renewal renewAfterRefusal() throws NodeError {
+    if (!source.renews()) return Renewal.CANNOT;
+    String refusedToken = lastGiven;
+    if (renewed || (refusedToken != null && digest(refusedToken).equals(RENEWED.get(key)))) {
+      return Renewal.RENEWED_ONE_REFUSED;
+    }
     refused = true;
-    token();
-    return true;
+    String r = token();
+    return r.equals(refusedToken) ? Renewal.UNCHANGED : Renewal.RENEWED;
+  }
+
+  private static String digest(String token) {
+    try {
+      return java.util.HexFormat.of()
+          .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 }

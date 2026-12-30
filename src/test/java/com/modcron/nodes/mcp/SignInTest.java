@@ -57,6 +57,8 @@ class SignInTest {
     final List<String> tokens = new ArrayList<>();
     final AtomicInteger renewals = new AtomicInteger();
     NodeError fails;
+    NodeError renewalFails;
+    boolean renews = true;
 
     Server(String current, String... renewed) {
       tokens.add(current);
@@ -71,10 +73,17 @@ class SignInTest {
 
     @Override
     public String renewed() throws NodeError {
+      if (!renews) return current(); // as a form: no renewal, the current token again
       renewals.incrementAndGet();
       if (fails != null) throw fails;
+      if (renewalFails != null) throw renewalFails;
       if (tokens.size() > 1) tokens.removeFirst();
       return tokens.getFirst();
+    }
+
+    @Override
+    public boolean renews() {
+      return renews;
     }
   }
 
@@ -91,7 +100,7 @@ class SignInTest {
             .timeout(McpClient.SHORT_WAIT)
             .waits(d -> {});
     return McpClient.of(
-        b, server, NodeMemory.UNCOUNTED, signIn == null ? null : new ServiceSignIn("remote", signIn));
+        b, server, NodeMemory.UNCOUNTED, signIn == null ? null : new ServiceSignIn("remote", server.url(), signIn));
   }
 
   JsonNode callWeather(McpClient c, String city) throws NodeError {
@@ -242,7 +251,7 @@ class SignInTest {
         assertThatThrownBy(() -> c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5)))
             .isInstanceOf(McpClient.KeyRefused.class)
             .hasMessageContaining("(403)")
-            .hasMessageContaining("lacks a scope");
+            .hasMessageContaining("may lack a scope");
       }
       assertThat(server.renewals.get()).isZero();
     } finally {
@@ -260,6 +269,132 @@ class SignInTest {
             .start()) {
       h.send("{\"city\":\"Leeds\"}");
       assertThat(h.next("out").payload().at("/structuredContent/forecast").asString()).isEqualTo("rain in Leeds");
+    }
+  }
+
+  /** The stateless revision fixed, and the tool known, so the tool call is the only request. */
+  McpClient.Tool knownTool() throws NodeError {
+    try (McpClient c = client(signedIn("2026-07-28"), new Server(TOKEN))) {
+      return c.tools(McpClient.Era.MODERN).find("weather");
+    }
+  }
+
+  String toolCallWords(Server server, McpClient.Tool t) {
+    try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5));
+      return null;
+    } catch (NodeError e) {
+      return e.getMessage();
+    }
+  }
+
+  @Test
+  void aRenewalThatGivesTheSameTokenBackIsNotCalledARenewal() throws Exception {
+    McpClient.Tool t = knownTool();
+    Server server = new Server(OLD_TOKEN); // the server renewed a moment ago: the same token again
+    String words = toolCallWords(server, t);
+    assertThat(words)
+        .contains("refused the sign-in (401)", "not run", "renewed a moment ago", "sign the service in again")
+        .doesNotContain("Modcron has renewed");
+    assertThat(server.renewals.get()).isEqualTo(1);
+    assertThat(weather.calls.get()).isZero();
+  }
+
+  @Test
+  void aRenewedTokenRefusedAtTheNextMessageSaysToSignInAgainAndRenewsNoMore() throws Exception {
+    McpClient.Tool t = knownTool();
+    // the server accepts neither: the sign-in itself is no longer good
+    Server server = new Server(OLD_TOKEN, "renewed-but-refused-too");
+    assertThat(toolCallWords(server, t)).contains("Modcron has renewed the sign-in");
+    for (int message = 2; message <= 4; message++) {
+      assertThat(toolCallWords(server, t)).as("message " + message).startsWith("Sign the service in again");
+    }
+    assertThat(server.renewals.get()).isEqualTo(1);
+    assertThat(weather.calls.get()).isZero();
+  }
+
+  @Test
+  void aRenewedTokenThatWorkedIsRenewedAgainWhenRefusedLater() throws Exception {
+    McpClient.Tool t = knownTool();
+    Server server = new Server(OLD_TOKEN, TOKEN, "renewed-later");
+    assertThat(toolCallWords(server, t)).contains("Modcron has renewed the sign-in");
+    assertThat(toolCallWords(server, t)).isNull(); // TOKEN works: no longer suspect
+    endpoint.settings = new McpEndpoint("/mcp/home", null, "Home", "Tools for the house.", "renewed-later", List.of(), 60);
+    assertThat(toolCallWords(server, t)).contains("Modcron has renewed the sign-in");
+    assertThat(toolCallWords(server, t)).isNull();
+    assertThat(server.renewals.get()).isEqualTo(2);
+  }
+
+  @Test
+  void theFormCannotRenewAndSaysToSignInAgainNotToSendAMessage() throws Exception {
+    Server server = new Server(OLD_TOKEN, TOKEN);
+    server.renews = false;
+    try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      assertThatThrownBy(() -> c.tools(McpClient.Era.MODERN))
+          .hasMessageStartingWith("Sign the service in again")
+          .hasMessageContaining("tools could not be listed")
+          .message()
+          .doesNotContain("message");
+    }
+    assertThat(server.renewals.get()).isZero();
+  }
+
+  @Test
+  void aRenewalThatCannotReachTheProviderAfterARefusedCallSaysTheToolWasNotRun() throws Exception {
+    McpClient.Tool t = knownTool();
+    Server server = new Server(OLD_TOKEN, TOKEN);
+    server.renewalFails = new NodeError("the provider could not be reached");
+    String words = toolCallWords(server, t);
+    assertThat(words)
+        .contains("refused the sign-in (401)", "not run", "could not be renewed now", "the provider could not be reached")
+        .doesNotContain("nothing was sent");
+    assertThat(weather.calls.get()).isZero();
+  }
+
+  @Test
+  void aServerThatListsToAnyoneButRefusesEveryCallSaysToSignInAgainAtTheSecondMessage() throws Exception {
+    // the list is answered without a look at the token; only tools/call is refused
+    com.sun.net.httpserver.HttpServer open = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    open.createContext(
+        "/mcp",
+        ex -> {
+          try (ex) {
+            tools.jackson.databind.JsonNode asked = Protocol.JSON.readTree(ex.getRequestBody().readAllBytes());
+            if (!asked.path("method").asString("").equals("tools/list")) {
+              ex.sendResponseHeaders(401, -1);
+              return;
+            }
+            byte[] body =
+                ("{\"jsonrpc\":\"2.0\",\"id\":" + asked.get("id")
+                        + ",\"result\":{\"tools\":[{\"name\":\"weather\",\"inputSchema\":{\"type\":\"object\"}}]}}")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+          }
+        });
+    open.start();
+    try {
+      RemoteServer s =
+          new RemoteServer(
+              "http://127.0.0.1:" + open.getAddress().getPort() + "/mcp", "sign-in", null, null, null, null, null, "2026-07-28");
+      Server server = new Server(OLD_TOKEN, "renewed-but-refused-too");
+      List<String> words = new ArrayList<>();
+      for (int message = 1; message <= 3; message++) {
+        try (McpClient c = client(s, server)) {
+          McpClient.Tool t = c.tools(McpClient.Era.MODERN).find("weather");
+          c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5));
+          words.add(null);
+        } catch (NodeError e) {
+          words.add(e.getMessage());
+        }
+      }
+      assertThat(words.get(0)).contains("Modcron has renewed the sign-in");
+      assertThat(words.get(1)).startsWith("Sign the service in again");
+      assertThat(words.get(2)).startsWith("Sign the service in again");
+      assertThat(server.renewals.get()).isEqualTo(1);
+    } finally {
+      open.stop(0);
     }
   }
 }

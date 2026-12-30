@@ -1,6 +1,6 @@
 # Modcron MCP nodes
 
-**Beta.** Needs a Modcron server with Node API 0.8 or later. Both directions: flows as tools for agents (the
+**Beta.** Needs a Modcron server with Node API 0.26 or later. Both directions: flows as tools for agents (the
 **MCP endpoint** service, **MCP Tool** and **MCP Error**), and other MCP servers' tools in a flow (**MCP Call** and
 the **MCP server** service).
 

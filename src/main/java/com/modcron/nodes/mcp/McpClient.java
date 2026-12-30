@@ -174,7 +174,7 @@ final class McpClient implements AutoCloseable {
   }
 
   private static ServiceSignIn signIn(NodeHost<?> host, String serviceName, RemoteServer server) {
-    return server.signsIn() ? ServiceSignIn.of(host, serviceName.strip()) : null;
+    return server.signsIn() ? ServiceSignIn.of(host, serviceName.strip(), server.url().strip()) : null;
   }
 
   /**
@@ -198,7 +198,7 @@ final class McpClient implements AutoCloseable {
             .answerCap(ANSWER_CAP)
             .maxTries(1)
             .waits(Thread::sleep);
-    ServiceSignIn signIn = server.signsIn() ? ServiceSignIn.of(form, serviceName.strip()) : null;
+    ServiceSignIn signIn = server.signsIn() ? ServiceSignIn.of(form, serviceName.strip(), server.url().strip()) : null;
     credentials(b, server, signIn);
     KitHttp http = b.build(); // it makes one try as it is
     return new McpClient(http, http, server, NodeMemory.UNCOUNTED, signIn);
@@ -480,6 +480,8 @@ final class McpClient implements AutoCloseable {
     r = marked(r, body.path("method").asString(""));
     JsonNode id = body.get("id");
     try (KitAnswer a = http.send(r)) {
+      // only a tool call proves the token: some servers list their tools to anyone
+      if (signIn != null && "tools/call".equals(body.path("method").asString(""))) signIn.worked();
       if (id == null) return new Reply(a.status(), a.header("mcp-session-id"), null);
       String type = a.contentType().toLowerCase(Locale.ROOT);
       String text = a.text();
@@ -516,17 +518,39 @@ final class McpClient implements AutoCloseable {
     if (status == 403) {
       return new KeyRefused(
           "Tick the scope this needs in the service's Sign in window (Settings › Services) and"
-              + " sign in again: the MCP server refused the call (403) because the sign-in lacks a"
-              + " scope, so nothing was done.");
+              + " sign in again: the MCP server refused the call (403); the sign-in may lack a"
+              + " scope, or the account may not be allowed this. Nothing was done.");
     }
-    if (signIn.renewAfterRefusal()) {
+    ServiceSignIn.Renewal renewal;
+    try {
+      renewal = signIn.renewAfterRefusal();
+    } catch (ServiceSignIn.TokenUnavailable e) {
+      // the call was sent and refused; only the renewal after it could not be had
       return new KeyRefused(
-          "Send the message again: the MCP server refused the sign-in (" + status + "), so the"
-              + " tool was not run, and Modcron has renewed the sign-in.");
+          "Send the message again later: the MCP server refused the sign-in (" + status + "), so"
+              + " the tool was not run, and the sign-in could not be renewed now: "
+              + http.scrub(e.getCause() == null ? e.getMessage() : e.getCause().getMessage()));
     }
-    return new KeyRefused(
-        "Sign the service in again in Settings › Services: the MCP server refused the sign-in ("
-            + status + ") also once it was renewed, so nothing was done.");
+    return switch (renewal) {
+      case RENEWED ->
+          new KeyRefused(
+              "Send the message again: the MCP server refused the sign-in (" + status + "), so the"
+                  + " tool was not run, and Modcron has renewed the sign-in.");
+      case UNCHANGED ->
+          new KeyRefused(
+              "Send the message again in a minute, or sign the service in again in Settings ›"
+                  + " Services if this goes on: the MCP server refused the sign-in (" + status
+                  + "), so the tool was not run, and it was renewed a moment ago, so it was not"
+                  + " renewed again.");
+      case CANNOT ->
+          new KeyRefused(
+              "Sign the service in again in Settings › Services: the MCP server refused its"
+                  + " sign-in (" + status + "), so its tools could not be listed.");
+      case RENEWED_ONE_REFUSED ->
+          new KeyRefused(
+              "Sign the service in again in Settings › Services: the MCP server refused the sign-in ("
+                  + status + ") also once it was renewed, so nothing was done.");
+    };
   }
 
   /** A JSON-RPC message in a JSON answer, its parse counted in working memory first. */

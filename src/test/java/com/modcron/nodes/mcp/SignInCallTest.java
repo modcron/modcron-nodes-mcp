@@ -117,7 +117,36 @@ class SignInCallTest {
     assertThat(o.scopes()).isEmpty();
     assertThat(o.authorizationUrl()).isEmpty();
     assertThat(o.tokenUrl()).isEmpty();
+    assertThat(o.scopesField()).isEqualTo("scopes");
+    assertThat(o.clientIdField()).isEqualTo("clientId");
+    assertThat(o.clientSecretField()).isEqualTo("clientSecret");
     assertThat(NeedsSigningIn.class).isNotNull();
+  }
+
+  static com.modcron.node.Field field(String name) throws Exception {
+    for (var c : RemoteServer.class.getRecordComponents()) {
+      if (c.getName().equals(name)) return c.getAnnotation(com.modcron.node.Field.class);
+    }
+    throw new AssertionError("no field " + name);
+  }
+
+  @Test
+  void theClientSecretAndTheKeyAreSecretFieldsShownOnlyForTheirWay() throws Exception {
+    assertThat(field("clientSecret").kind()).isEqualTo(com.modcron.node.FieldKind.SECRET);
+    assertThat(field("key").kind()).isEqualTo(com.modcron.node.FieldKind.SECRET);
+    for (String keyField : List.of("key", "keyHeader")) {
+      assertThat(field(keyField).showWhen()).as(keyField).isEqualTo("authentication!=" + RemoteServer.AUTHENTICATION_SIGN_IN);
+    }
+    for (String signInField : List.of("clientId", "clientSecret", "scopes")) {
+      assertThat(field(signInField).showWhen()).as(signInField).isEqualTo("authentication=" + RemoteServer.AUTHENTICATION_SIGN_IN);
+    }
+  }
+
+  @Test
+  void whatIsPrintedHoldsNeitherTheKeyNorTheClientSecret() {
+    RemoteServer s =
+        new RemoteServer("https://tools.example.com/mcp", "sign-in", "the-key", null, "the-client", "the-client-secret", List.of("a"), "auto");
+    assertThat(s.toString()).contains("sign-in").doesNotContain("the-key").doesNotContain("the-client-secret");
   }
 
   @org.junit.jupiter.params.ParameterizedTest(name = "{0} answer")
