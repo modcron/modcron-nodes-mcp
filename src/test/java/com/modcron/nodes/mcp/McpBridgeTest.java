@@ -275,6 +275,19 @@ class McpBridgeTest {
     }
   }
 
+  @Test
+  void aStartReadsAtOnceAndAnEnableWithinAMinute() throws Exception {
+    try (StandInRemote own = new StandInRemote();
+        NodeHarness h = started(bridge(own.modern(), config(null, "get_quote")))) {
+      assertThat(h.report().toString()).contains("Offers 1 of 1 ticked tools; read ").containsPattern("\\d\\d:\\d\\d UTC");
+      int lists = own.lists.get();
+      h.disable();
+      h.enable();
+      h.advance(Duration.ofMinutes(1));
+      awaitCount(own.lists, lists + 1);
+    }
+  }
+
   static void awaitLog(NodeHarness h, String words) {
     long end = System.nanoTime() + Duration.ofSeconds(30).toNanos(); // a hang bound, not a time check
     while (h.log().stream().noneMatch(l -> l.contains(words))) {

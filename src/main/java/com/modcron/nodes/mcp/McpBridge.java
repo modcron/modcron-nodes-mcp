@@ -204,7 +204,10 @@ public class McpBridge
     reads = host.schedule()
         .every(Duration.ofMinutes(host.config().readMinutesOrDefault()), Instant.EPOCH, run -> read(host));
     // after a failed read, tries again sooner than the interval: a server down for a moment, a key
-    // corrected
+    // corrected. Due now as well: after an enable the engine runs no tick at once, so the retry
+    // tick's first, a minute on, reads then; after a deploy, a reset or a server start the read at
+    // once comes first and clears it.
+    nextTry = host.now();
     retries = host.schedule().every(RETRY_TICK, run -> {
       Instant next = nextTry;
       if (next != null && !host.now().isBefore(next)) read(host);
