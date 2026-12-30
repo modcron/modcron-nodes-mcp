@@ -113,6 +113,18 @@ class McpCallFromMessageTest {
     assertThat(McpCall.choiceWords(" ")).isNull();
   }
 
+  @Test
+  void aCutNeverSplitsAnEmojiInTwo() {
+    String smile = "\uD83D\uDE00"; // one emoji, two chars
+    String d = "a".repeat(McpCall.CHOICE_WORDS - 2) + smile + "tail";
+    String cutDown = McpCall.choiceWords(d);
+    assertThat(cutDown).endsWith("…").doesNotContain("\uD83D…");
+    assertThat(Character.isHighSurrogate(cutDown.charAt(cutDown.length() - 2))).isFalse();
+    String alarm = McpBridge.alarmWords("b".repeat(198) + smile + "tail");
+    assertThat(Character.isHighSurrogate(alarm.charAt(alarm.length() - 2))).isFalse();
+    assertThat(McpCall.cut("ab" + smile, 3)).isEqualTo("ab");
+  }
+
   // ---------------------------------------------------------------- draft checks
 
   static DraftView draft(Map<String, List<JsonNode>> others, List<JsonNode> members, boolean replyConnected) {

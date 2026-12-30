@@ -172,7 +172,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
       Message out = in.withPayload(payload);
       if (toolError) {
         String words = text(content);
-        if (words.length() > ERROR_WORDS) words = words.substring(0, ERROR_WORDS) + "…";
+        if (words.length() > ERROR_WORDS) words = cut(words, ERROR_WORDS) + "…";
         return Outputs.error(out, "The tool '" + name + "' answered with an error: " + (words.isBlank() ? "(no words)" : words));
       }
       return Outputs.to("out", out);
@@ -311,7 +311,17 @@ public class McpCall implements ProcessNode<McpCall.Config> {
   static String choiceWords(String description) {
     if (description == null || description.isBlank()) return null;
     String d = description.strip();
-    return d.length() <= CHOICE_WORDS ? d : d.substring(0, CHOICE_WORDS - 1) + "…";
+    return d.length() <= CHOICE_WORDS ? d : cut(d, CHOICE_WORDS - 1) + "…";
+  }
+
+  /**
+   * The first {@code n} characters of a text, one fewer when the cut would split a pair of
+   * surrogates (an emoji, say): half of one is not text.
+   */
+  static String cut(String text, int n) {
+    if (n <= 0) return "";
+    if (text.length() <= n) return text;
+    return Character.isHighSurrogate(text.charAt(n - 1)) ? text.substring(0, n - 1) : text.substring(0, n);
   }
 
   /** A service's tools, read live for a form: one try, a short wait. */

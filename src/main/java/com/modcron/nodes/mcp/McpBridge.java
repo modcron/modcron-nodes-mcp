@@ -344,7 +344,7 @@ public class McpBridge
   }
 
   static String alarmWords(String words) {
-    return words.length() <= ALARM_CHARS ? words : words.substring(0, ALARM_CHARS - 1) + "…";
+    return words.length() <= ALARM_CHARS ? words : McpCall.cut(words, ALARM_CHARS - 1) + "…";
   }
 
   // ---------------------------------------------------------------- the last list, kept
