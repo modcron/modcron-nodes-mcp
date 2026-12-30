@@ -8,6 +8,7 @@ import com.modcron.kit.KitRequest;
 import com.modcron.kit.Sleeper;
 import com.modcron.node.FormView;
 import com.modcron.node.MemoryLease;
+import com.modcron.node.NeedsSigningIn;
 import com.modcron.node.NodeError;
 import com.modcron.node.NodeHost;
 import com.modcron.node.NodeMemory;
@@ -88,7 +89,7 @@ final class McpClient implements AutoCloseable {
     }
   }
 
-  /** The server refused the key (401, 403): nothing was done. */
+  /** The server refused the key or the sign-in (401, 403): nothing was done. */
   static final class KeyRefused extends NodeError {
     private static final long serialVersionUID = 1L;
 
@@ -122,27 +123,36 @@ final class McpClient implements AutoCloseable {
   private final String path;
   private final RemoteServer server;
   private final NodeMemory memory;
+  private final ServiceSignIn signIn;
   private final AtomicLong ids = new AtomicLong();
 
+  /** A client that sends the service's key (or nothing). */
+  McpClient(KitHttp http, KitHttp goodbye, RemoteServer server, NodeMemory memory) {
+    this(http, goodbye, server, memory, null);
+  }
+
   /**
-   * @param http a client for the server's origin, with the key given as a secret
+   * @param http a client for the server's origin, with the key given as a secret, or signing each
+   *     call with the service's access token
    * @param goodbye the same, but one that makes a single try: it ends a session. By then the tool has
    *     run, and a stop that fell in a wait for another try would put the message back into the inbox
    *     and have the tool called a second time.
+   * @param signIn the tokens both clients sign with, for a service that signs in; else null
    */
-  McpClient(KitHttp http, KitHttp goodbye, RemoteServer server, NodeMemory memory) {
+  McpClient(KitHttp http, KitHttp goodbye, RemoteServer server, NodeMemory memory, ServiceSignIn signIn) {
     this.http = http;
     this.goodbye = goodbye;
     this.server = server;
     this.memory = memory;
+    this.signIn = signIn;
     URI u = URI.create(server.url().strip());
     String p = u.getRawPath() == null || u.getRawPath().isEmpty() ? "/" : u.getRawPath();
     this.path = u.getRawQuery() == null ? p : p + "?" + u.getRawQuery();
   }
 
-  /** A client for a running node, with the service's key. */
+  /** A client for a running node: the service's key, or its sign-in's access token. */
   static McpClient forNode(NodeHost<?> host, String serviceName, RemoteServer server) throws NodeError {
-    return of(builder(host, serviceName, server), server, host.memory());
+    return of(builder(host, serviceName, server), server, host.memory(), signIn(host, serviceName, server));
   }
 
   /**
@@ -151,7 +161,8 @@ final class McpClient implements AutoCloseable {
    */
   static McpClient forNode(NodeHost<?> host, String serviceName, RemoteServer server, Sleeper waits)
       throws NodeError {
-    return of(builder(host, serviceName, server).waits(waits), server, host.memory());
+    return of(
+        builder(host, serviceName, server).waits(waits), server, host.memory(), signIn(host, serviceName, server));
   }
 
   private static KitHttp.Builder builder(NodeHost<?> host, String serviceName, RemoteServer server)
@@ -162,13 +173,17 @@ final class McpClient implements AutoCloseable {
         .answerCap(ANSWER_CAP);
   }
 
+  private static ServiceSignIn signIn(NodeHost<?> host, String serviceName, RemoteServer server) {
+    return server.signsIn() ? ServiceSignIn.of(host, serviceName.strip()) : null;
+  }
+
   /**
-   * A client from a builder for the server's origin, which this gives the key; the goodbye client
-   * makes one try.
+   * A client from a builder for the server's origin, which this gives the key or the tokens to sign
+   * with; the goodbye client makes one try.
    */
-  static McpClient of(KitHttp.Builder b, RemoteServer server, NodeMemory memory) {
-    credentials(b, server);
-    return new McpClient(b.build(), b.maxTries(1).build(), server, memory);
+  static McpClient of(KitHttp.Builder b, RemoteServer server, NodeMemory memory, ServiceSignIn signIn) {
+    credentials(b, server, signIn);
+    return new McpClient(b.build(), b.maxTries(1).build(), server, memory, signIn);
   }
 
   /**
@@ -183,14 +198,19 @@ final class McpClient implements AutoCloseable {
             .answerCap(ANSWER_CAP)
             .maxTries(1)
             .waits(Thread::sleep);
-    credentials(b, server);
+    ServiceSignIn signIn = server.signsIn() ? ServiceSignIn.of(form, serviceName.strip()) : null;
+    credentials(b, server, signIn);
     KitHttp http = b.build(); // it makes one try as it is
-    return new McpClient(http, http, server, NodeMemory.UNCOUNTED);
+    return new McpClient(http, http, server, NodeMemory.UNCOUNTED, signIn);
   }
 
-  /** The key, blanked in every text the client writes. */
-  private static void credentials(KitHttp.Builder b, RemoteServer server) {
-    if (server.key() != null && !server.key().isBlank()) b.secret(server.key().strip());
+  /** A service that signs in sends only its token (as Bearer, as MCP asks), never its key. */
+  private static void credentials(KitHttp.Builder b, RemoteServer server, ServiceSignIn signIn) {
+    if (signIn != null) {
+      b.bearer(signIn);
+    } else if (server.key() != null && !server.key().isBlank()) {
+      b.secret(server.key().strip());
+    }
   }
 
   /** The origin of a server's address (scheme, host, port), the base its client is made for. */
@@ -213,8 +233,9 @@ final class McpClient implements AutoCloseable {
     return u.getScheme() + "://" + u.getRawAuthority();
   }
 
-  /** The key's header and value, or none. */
+  /** The key's header and value, or none (a service that signs in: its client adds the token). */
   Map<String, String> keyHeader() {
+    if (signIn != null) return Map.of();
     String key = server.key() == null ? "" : server.key().strip();
     if (key.isEmpty()) return Map.of();
     String header = server.keyHeaderOrDefault();
@@ -295,6 +316,8 @@ final class McpClient implements AutoCloseable {
         return s.request("tools/call", params, tool.name(), mirrored, wait);
       } catch (ServerError | KeyRefused | NeedsInput e) {
         throw e; // the server said, in protocol, that it did not run the tool
+      } catch (NeedsSigningIn | ServiceSignIn.TokenUnavailable e) {
+        throw e; // no token, so nothing was sent
       } catch (CallFailed e) {
         throw e; // the kit's own words: never sent, refused, or sent and may have been carried out
       } catch (NodeError e) {
@@ -463,6 +486,9 @@ final class McpClient implements AutoCloseable {
       JsonNode message = type.startsWith("text/event-stream") ? fromEvents(text, id) : parse(text);
       return new Reply(a.status(), a.header("mcp-session-id"), message);
     } catch (CallFailed e) {
+      if (e.kind() == CallFailed.Kind.SIGN_IN_REFUSED && signIn != null) {
+        throw signInRefused(e.status());
+      }
       if (e.kind() == CallFailed.Kind.SIGN_IN_REFUSED) {
         throw new KeyRefused(
             "The MCP server refused the key (" + e.status() + "). Check the key of the MCP server"
@@ -479,6 +505,28 @@ final class McpClient implements AutoCloseable {
       }
       throw e;
     }
+  }
+
+  /**
+   * The server refused the sign-in's token (401) or what it allows (403). Nothing was done, and a
+   * call is never sent again for it (the kit tries a request that changes nothing once more with a
+   * renewed token by itself); after a 401 the sign-in is renewed for the next message.
+   */
+  private KeyRefused signInRefused(int status) throws NodeError {
+    if (status == 403) {
+      return new KeyRefused(
+          "Tick the scope this needs in the service's Sign in window (Settings › Services) and"
+              + " sign in again: the MCP server refused the call (403) because the sign-in lacks a"
+              + " scope, so nothing was done.");
+    }
+    if (signIn.renewAfterRefusal()) {
+      return new KeyRefused(
+          "Send the message again: the MCP server refused the sign-in (" + status + "), so the"
+              + " tool was not run, and Modcron has renewed the sign-in.");
+    }
+    return new KeyRefused(
+        "Sign the service in again in Settings › Services: the MCP server refused the sign-in ("
+            + status + ") also once it was renewed, so nothing was done.");
   }
 
   /** A JSON-RPC message in a JSON answer, its parse counted in working memory first. */

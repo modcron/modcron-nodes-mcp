@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.modcron.nodes.mcp;
+
+import static com.modcron.nodes.mcp.TestEndpoint.input;
+import static com.modcron.nodes.mcp.TestEndpoint.message;
+import static com.modcron.nodes.mcp.TestEndpoint.tool;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.modcron.kit.KitHttp;
+import com.modcron.node.NeedsSigningIn;
+import com.modcron.node.NodeError;
+import com.modcron.node.NodeMemory;
+import com.modcron.testing.NodeHarness;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * An MCP server service that signs in: the client sends the access token the server keeps for the
+ * service, as Bearer, never the key; a refused token is renewed without a tool being called twice.
+ * The stand-in is this plugin's own endpoint, whose key plays the token the remote server accepts.
+ */
+class SignInTest {
+  static final String TOKEN = "token-the-server-accepts";
+  static final String OLD_TOKEN = "token-the-server-no-longer-accepts";
+
+  TestEndpoint endpoint;
+  TestEndpoint.Member weather;
+  HttpFront front;
+
+  @BeforeEach
+  void start() throws Exception {
+    endpoint = new TestEndpoint();
+    endpoint.settings = new McpEndpoint("/mcp/home", null, "Home", "Tools for the house.", TOKEN, List.of(), 60);
+    weather =
+        endpoint.deploy(
+            tool("weather", null, input("city", "string", true)),
+            a -> message("{\"forecast\":\"rain in " + a.get("city").stringValue() + "\"}"));
+    front = new HttpFront(new McpServer(endpoint));
+  }
+
+  @AfterEach
+  void stop() {
+    front.close();
+  }
+
+  /** The server's side of a sign-in: the tokens it gives, and how often it was asked to renew. */
+  static final class Server implements ServiceSignIn.Source {
+    final List<String> tokens = new ArrayList<>();
+    final AtomicInteger renewals = new AtomicInteger();
+    NodeError fails;
+
+    Server(String current, String... renewed) {
+      tokens.add(current);
+      tokens.addAll(List.of(renewed));
+    }
+
+    @Override
+    public String current() throws NodeError {
+      if (fails != null) throw fails;
+      return tokens.getFirst();
+    }
+
+    @Override
+    public String renewed() throws NodeError {
+      renewals.incrementAndGet();
+      if (fails != null) throw fails;
+      if (tokens.size() > 1) tokens.removeFirst();
+      return tokens.getFirst();
+    }
+  }
+
+  /** A service that signs in, with a key and a key header set as well, which must never be sent. */
+  RemoteServer signedIn(String protocol) {
+    return new RemoteServer(
+        front.url(), "sign-in", TestEndpoint.KEY, "X-API-Key", null, null, List.of("weather.read"), protocol);
+  }
+
+  McpClient client(RemoteServer server, Server signIn) throws NodeError {
+    KitHttp.Builder b =
+        KitHttp.builder(HttpClient.newBuilder(), McpClient.origin(server))
+            .service("the MCP server 'remote'")
+            .timeout(McpClient.SHORT_WAIT)
+            .waits(d -> {});
+    return McpClient.of(
+        b, server, NodeMemory.UNCOUNTED, signIn == null ? null : new ServiceSignIn("remote", signIn));
+  }
+
+  JsonNode callWeather(McpClient c, String city) throws NodeError {
+    McpClient.Era era = c.era();
+    McpClient.Tool t = c.tools(era).find("weather");
+    return c.call(era, t, arguments(city), Duration.ofSeconds(5));
+  }
+
+  static JsonNode arguments(String city) {
+    return Protocol.NODES.objectNode().put("city", city);
+  }
+
+  static String forecast(JsonNode result) {
+    return result.at("/structuredContent/forecast").asString();
+  }
+
+  @Test
+  void aSignedInServiceSendsTheAccessTokenAsBearerAndNeverTheKey() throws Exception {
+    for (String protocol : List.of("auto", "2026-07-28", "initialize")) {
+      try (McpClient c = client(signedIn(protocol), new Server(TOKEN))) {
+        assertThat(forecast(callWeather(c, "Hull"))).as(protocol).isEqualTo("rain in Hull");
+      }
+    }
+    assertThat(weather.calls.get()).isEqualTo(3);
+    // MCP: the token in the Authorization header of every request, never in the query
+    assertThat(front.requestHeaders).isNotEmpty();
+    for (Map<String, List<String>> h : front.requestHeaders) {
+      assertThat(h.get("authorization")).containsExactly("Bearer " + TOKEN);
+      assertThat(h).doesNotContainKey("x-api-key");
+      assertThat(h.toString()).doesNotContain(TestEndpoint.KEY);
+    }
+    assertThat(front.requestQueries).allSatisfy(q -> assertThat(q).doesNotContain(TOKEN));
+  }
+
+  @Test
+  void aServiceSavedWithoutAuthenticationSendsItsKeyAsBefore() throws Exception {
+    endpoint.settings = TestEndpoint.settings(60, List.of());
+    for (RemoteServer s :
+        List.of(
+            new RemoteServer(front.url(), TestEndpoint.KEY, null, "auto"),
+            new RemoteServer(front.url(), "key", TestEndpoint.KEY, null, null, null, null, "auto"))) {
+      try (McpClient c = client(s, null)) {
+        assertThat(forecast(callWeather(c, "Leeds"))).isEqualTo("rain in Leeds");
+      }
+    }
+    assertThat(new RemoteServer(front.url(), TestEndpoint.KEY, null, "auto").signsIn()).isFalse();
+  }
+
+  @Test
+  void aTokenRefusedOnARequestThatChangesNothingIsRenewedOnceAndTheToolRunsOnce() throws Exception {
+    Server server = new Server(OLD_TOKEN, TOKEN);
+    try (McpClient c = client(signedIn("auto"), server)) {
+      assertThat(forecast(callWeather(c, "York"))).isEqualTo("rain in York");
+    }
+    assertThat(server.renewals.get()).isEqualTo(1);
+    assertThat(weather.calls.get()).isEqualTo(1);
+  }
+
+  @Test
+  void aToolCallRefusedForItsTokenIsNotSentAgainButTheNextOneHasARenewedToken() throws Exception {
+    Server server = new Server(OLD_TOKEN, TOKEN);
+    // the stateless revision fixed and the list read with the good token: the call meets the old one
+    McpClient.Tool t;
+    try (McpClient c = client(signedIn("2026-07-28"), new Server(TOKEN))) {
+      t = c.tools(McpClient.Era.MODERN).find("weather");
+    }
+    try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      assertThatThrownBy(() -> c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5)))
+          .isInstanceOf(McpClient.KeyRefused.class)
+          .hasMessageContaining("refused the sign-in (401)")
+          .hasMessageContaining("not run")
+          .hasMessageContaining("Send the message again")
+          .message()
+          .doesNotContain(OLD_TOKEN)
+          .doesNotContain(TOKEN);
+    }
+    assertThat(weather.calls.get()).isZero();
+    assertThat(server.renewals.get()).isEqualTo(1);
+    try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      assertThat(forecast(c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5))))
+          .isEqualTo("rain in Hull");
+    }
+    assertThat(weather.calls.get()).isEqualTo(1);
+  }
+
+  @Test
+  void aTokenRefusedEvenWhenRenewedSaysToSignInAgain() throws Exception {
+    Server server = new Server(OLD_TOKEN, "also-refused");
+    try (McpClient c = client(signedIn("auto"), server)) {
+      assertThatThrownBy(() -> callWeather(c, "Hull"))
+          .isInstanceOf(McpClient.KeyRefused.class)
+          .hasMessageContaining("refused the sign-in (401)")
+          .hasMessageContaining("Sign the service in again");
+    }
+    assertThat(server.renewals.get()).isEqualTo(1);
+    assertThat(weather.calls.get()).isZero();
+  }
+
+  @Test
+  void aServiceThatNeedsSigningInSendsNothingAndSaysSoAsItIs() throws Exception {
+    Server server = new Server(TOKEN);
+    server.fails = new NeedsSigningIn("remote", "Service 'remote' needs signing in.");
+    McpClient.Tool t = new McpClient.Tool("weather", "", Protocol.NODES.objectNode());
+    try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      assertThatThrownBy(() -> c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5)))
+          .isInstanceOf(NeedsSigningIn.class);
+    }
+    assertThat(weather.calls.get()).isZero();
+  }
+
+  @Test
+  void noTokenNowSaysNothingWasSentNeverThatTheToolMayHaveRun() throws Exception {
+    Server server = new Server(TOKEN);
+    server.fails = new NodeError("the provider could not be reached");
+    McpClient.Tool t = new McpClient.Tool("weather", "", Protocol.NODES.objectNode());
+    try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      assertThatThrownBy(() -> c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5)))
+          .isInstanceOf(ServiceSignIn.TokenUnavailable.class)
+          .hasMessageContaining("nothing was sent")
+          .message()
+          .doesNotContain("may have been carried out");
+    }
+    assertThat(weather.calls.get()).isZero();
+  }
+
+  @Test
+  void aCallRefusedForAScopeAsksForItAndRenewsNothing() throws Exception {
+    // MCP: 403 with error="insufficient_scope" is about what the sign-in allows, not the token
+    com.sun.net.httpserver.HttpServer refusing =
+        com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    refusing.createContext(
+        "/mcp",
+        ex -> {
+          try (ex) {
+            ex.getRequestBody().readAllBytes();
+            ex.getResponseHeaders()
+                .add("WWW-Authenticate", "Bearer error=\"insufficient_scope\", scope=\"weather.write\"");
+            ex.sendResponseHeaders(403, -1);
+          }
+        });
+    refusing.start();
+    try {
+      String url = "http://127.0.0.1:" + refusing.getAddress().getPort() + "/mcp";
+      Server server = new Server(TOKEN, "renewed");
+      McpClient.Tool t = new McpClient.Tool("weather", "", Protocol.NODES.objectNode());
+      try (McpClient c =
+          client(new RemoteServer(url, "sign-in", null, null, null, null, null, "2026-07-28"), server)) {
+        assertThatThrownBy(() -> c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5)))
+            .isInstanceOf(McpClient.KeyRefused.class)
+            .hasMessageContaining("(403)")
+            .hasMessageContaining("lacks a scope");
+      }
+      assertThat(server.renewals.get()).isZero();
+    } finally {
+      refusing.stop(0);
+    }
+  }
+
+  @Test
+  void aKeyServiceThroughMcpCallIsUnchanged() {
+    endpoint.settings = TestEndpoint.settings(60, List.of());
+    try (NodeHarness h =
+        NodeHarness.of(McpCall.class)
+            .service("remote", new RemoteServer(front.url(), TestEndpoint.KEY, null, "auto"))
+            .config(Map.of("server", "remote", "tool", "weather"))
+            .start()) {
+      h.send("{\"city\":\"Leeds\"}");
+      assertThat(h.next("out").payload().at("/structuredContent/forecast").asString()).isEqualTo("rain in Leeds");
+    }
+  }
+}

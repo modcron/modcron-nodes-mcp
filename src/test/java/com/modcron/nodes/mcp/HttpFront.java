@@ -28,6 +28,11 @@ final class HttpFront implements AutoCloseable {
   final McpServer mcp;
   final InFlight inFlight;
 
+  /** Every request's headers (names in lower case) and query, in the order they came. */
+  final List<Map<String, List<String>>> requestHeaders = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+  final List<String> requestQueries = new java.util.concurrent.CopyOnWriteArrayList<>();
+
   /** The largest body read when none is declared (the server's listener has a setting). */
   static final int LARGEST_BODY = 4 << 20;
 
@@ -126,6 +131,8 @@ final class HttpFront implements AutoCloseable {
       Map<String, List<String>> headers = new HashMap<>();
       ex.getRequestHeaders()
           .forEach((k, v) -> headers.put(k.toLowerCase(Locale.ROOT), new ArrayList<>(v)));
+      requestHeaders.add(Map.copyOf(headers));
+      requestQueries.add(String.valueOf(ex.getRequestURI().getRawQuery()));
       HttpRequest request =
           new HttpRequest(
               ex.getRequestMethod(),
