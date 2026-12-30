@@ -88,7 +88,8 @@ mvn verify
 ```
 
 The tests call the endpoint with the official MCP Java SDK's clients (both the stateless and the `initialize`
-kind), call the SDK's servers of both kinds with MCP Call, and run two endpoints at once in a 128 MB JVM.
+kind), and call the SDK's servers of both kinds with MCP Call. `mvn test -Pbelow-floor` runs two endpoints at
+once in a 128 MB JVM, which is best effort.
 
 ## Licence
 
