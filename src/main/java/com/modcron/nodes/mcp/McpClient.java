@@ -46,6 +46,12 @@ final class McpClient implements AutoCloseable {
   /** Requests that change nothing on the server. */
   static final Set<String> READ_ONLY = Set.of("server/discover", "initialize", "tools/list");
 
+  /**
+   * The most bytes of an answer read, streamed answers included: MCP Call's help and the README
+   * promise it. Set on every client, as the plugin kit no longer stops answers by default.
+   */
+  static final long ANSWER_CAP = 10L * 1024 * 1024;
+
   /** The most pages of tools read. */
   static final int MAX_PAGES = 20;
 
@@ -152,7 +158,8 @@ final class McpClient implements AutoCloseable {
       throws NodeError {
     return KitHttp.of(host, origin(server))
         .service("the MCP server '" + serviceName.strip() + "'")
-        .timeout(SHORT_WAIT);
+        .timeout(SHORT_WAIT)
+        .answerCap(ANSWER_CAP);
   }
 
   /**
@@ -173,6 +180,7 @@ final class McpClient implements AutoCloseable {
         KitHttp.builder(form.httpClient(), origin(server))
             .service("the MCP server '" + serviceName.strip() + "'")
             .timeout(Duration.ofSeconds(4))
+            .answerCap(ANSWER_CAP)
             .maxTries(1)
             .waits(Thread::sleep);
     credentials(b, server);
