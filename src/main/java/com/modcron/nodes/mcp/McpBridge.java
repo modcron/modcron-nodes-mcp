@@ -299,8 +299,10 @@ public class McpBridge
     if (wait.compareTo(MAX_RETRY_WAIT) > 0) wait = MAX_RETRY_WAIT;
     retryWait = wait;
     nextTry = host.now().plus(wait);
-    host.alarm(alarmWords("Check the MCP server service '" + config.server() + "': its tools could not be read;"
-        + " next try " + when(nextTry) + ". " + offered + " " + e.getMessage()));
+    String first = e instanceof com.modcron.node.NeedsSigningIn
+        ? "Sign in to the MCP server service '" + config.server() + "' again (Settings › Services): its tools could not be read;"
+        : "Check the MCP server service '" + config.server() + "': its tools could not be read;";
+    host.alarm(alarmWords(first + " next try by " + when(nextTry) + ". " + offered + " " + e.getMessage()));
     if (troubleSince == null) {
       troubleSince = host.now();
       host.log().warn("Read the tools of the MCP server '" + config.server() + "': they could not be read, and the"

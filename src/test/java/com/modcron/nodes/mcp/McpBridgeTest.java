@@ -154,7 +154,7 @@ class McpBridgeTest {
     String closed = "http://127.0.0.1:" + freePort() + "/mcp";
     try (NodeHarness h = started(bridge(StandInRemote.service(closed, StandInRemote.KEY), config(null, "get_quote")))) {
       assertThat(h.awaitAlarm().text())
-          .startsWith("Check the MCP server service 'broker': its tools could not be read; next try 2026-01-01 00:01 UTC. Nothing is offered");
+          .startsWith("Check the MCP server service 'broker': its tools could not be read; next try by 2026-01-01 00:01 UTC. Nothing is offered");
       assertThat(names(h)).isEmpty();
       HttpReply r = call(h, "get_quote", "{\"symbol\":\"AAPL\"}");
       assertThat(words(r)).contains("have not been read yet");
@@ -323,7 +323,7 @@ class McpBridgeTest {
       config.put("readMinutes", 60);
       try (NodeHarness h = bridge(own.modern(), config).start()) {
         h.advance(Duration.ofSeconds(1)); // the read at start, at 00:00, fails
-        awaitAlarm(h, "next try 2026-01-01 00:01 UTC");
+        awaitAlarm(h, "next try by 2026-01-01 00:01 UTC");
         // the tries: at 1 (next 2 on), at 3 (next 4 on), at 7 (next 5 on, the longest), at 12 (5 on)
         int[] triesAt = {1, 3, 7, 12};
         String[] nextAfter = {"00:03", "00:07", "00:12", "00:17"};
@@ -333,7 +333,7 @@ class McpBridgeTest {
             h.advance(Duration.ofMinutes(1));
             minute++;
           }
-          awaitAlarm(h, "next try 2026-01-01 " + nextAfter[i] + " UTC");
+          awaitAlarm(h, "next try by 2026-01-01 " + nextAfter[i] + " UTC");
         }
         own.refusing = false;
         while (minute < 17) {
@@ -347,7 +347,7 @@ class McpBridgeTest {
           h.advance(Duration.ofMinutes(1));
           minute++;
         }
-        awaitAlarm(h, "next try 2026-01-01 01:01 UTC");
+        awaitAlarm(h, "next try by 2026-01-01 01:01 UTC");
       }
     }
   }
