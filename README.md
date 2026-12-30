@@ -72,8 +72,8 @@ In automated tests and on a local Modcron server, not against any real MCP serve
 - **MCP Call** against the official MCP Java SDK 2.2.0's test servers (its stateless server of the 2026-07-28
   revision, and its server that opens with `initialize`, which settles on 2025-11-25), and against this plugin's
   own endpoint code (both kinds).
-- **The endpoint** against the same SDK's clients of both kinds, in tests and on a local Modcron server (128 MB
-  heap, also on one CPU): tools listed and called through flows, tool errors through MCP Error, a wrong key,
+- **The endpoint** against the same SDK's clients of both kinds, in tests and on a local Modcron server (also on
+  one CPU): tools listed and called through flows, tool errors through MCP Error, a wrong key,
   tools switched off and on, a redeploy.
 
 So the revisions exercised are 2026-07-28 and 2025-11-25. The earlier ones (2025-06-18, 2025-03-26, 2024-11-05)
@@ -88,7 +88,8 @@ mvn verify
 ```
 
 The tests call the endpoint with the official MCP Java SDK's clients (both the stateless and the `initialize`
-kind), call the SDK's servers of both kinds with MCP Call, and run two endpoints at once in a 128 MB JVM.
+kind), and call the SDK's servers of both kinds with MCP Call. `mvn test -Pbelow-floor` runs the cases below the
+512 MB floor, which are best effort.
 
 ## Licence
 

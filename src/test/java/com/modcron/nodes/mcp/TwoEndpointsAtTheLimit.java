@@ -93,11 +93,19 @@ public final class TwoEndpointsAtTheLimit {
     System.exit(0); // the listeners' threads would keep the JVM
   }
 
+  /** How many calls of the last burst the endpoints refused in words for working memory. */
+  static volatile int lastRefusedInWords;
+
   /**
    * The agents, in the test's own JVM: a burst at both endpoints at once, then one call each once
    * the burst is over. Returns what went wrong, or null.
    */
   static String burst(List<String> urls) throws Exception {
+    return burst(urls, CALLS, OBJECT_CALLS, LARGE_RESULTS);
+  }
+
+  /** As {@link #burst(List)}, with this many calls of each kind at each endpoint. */
+  static String burst(List<String> urls, int calls, int objectCalls, int largeResults) throws Exception {
     HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     byte[] echo = call("echo", "{\"text\":\"" + "t".repeat(ARGUMENT_CHARS) + "\"}");
     byte[] big = call("large", "{}");
@@ -107,9 +115,9 @@ public final class TwoEndpointsAtTheLimit {
     byte[] objects = call("objects", items.append("]}").toString());
     List<CompletableFuture<String>> answers = new ArrayList<>();
     for (String url : urls) {
-      for (int i = 0; i < CALLS; i++) answers.add(send(http, url, echo, "echo"));
-      for (int i = 0; i < LARGE_RESULTS; i++) answers.add(send(http, url, big, "large"));
-      for (int i = 0; i < OBJECT_CALLS; i++) answers.add(send(http, url, objects, "objects"));
+      for (int i = 0; i < calls; i++) answers.add(send(http, url, echo, "echo"));
+      for (int i = 0; i < largeResults; i++) answers.add(send(http, url, big, "large"));
+      for (int i = 0; i < objectCalls; i++) answers.add(send(http, url, objects, "objects"));
     }
     AtomicInteger results = new AtomicInteger();
     AtomicInteger toolErrors = new AtomicInteger();
@@ -128,6 +136,7 @@ public final class TwoEndpointsAtTheLimit {
       else if (head.startsWith("503 ")) listenerRefused.incrementAndGet(); // the listener's budget
       else return "an answer without words: " + head;
     }
+    lastRefusedInWords = refused.get();
     System.out.println(
         answers.size() + " calls: " + results + " results, " + toolErrors + " tool errors in words, "
             + refused + " refused in words, " + listenerRefused + " refused by the listener's budget");
