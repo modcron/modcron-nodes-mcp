@@ -186,7 +186,7 @@
               <Modcron-Plugin-Name>${project.name}</Modcron-Plugin-Name>
               <Modcron-Plugin-Version>${project.version}</Modcron-Plugin-Version>
               <Modcron-Plugin-Repository>modcron/modcron-nodes-mcp</Modcron-Plugin-Repository>
-              <Modcron-Kit>9c0c1a840aaa19de5e2975f31869c77edd9be013</Modcron-Kit>
+              <Modcron-Kit>200c6a125891426a5450613afa3da2160beb1bcd</Modcron-Kit>
             </manifestEntries>
           </archive>
         </configuration>
