@@ -68,7 +68,12 @@ final class McpClient implements AutoCloseable {
    * @param definition the tool's whole entry in the server's list, as sent (title, annotations,
    *     output schema and anything else the server gives): an MCP Bridge offers it on
    */
-  record Tool(String name, String description, JsonNode inputSchema, JsonNode definition) {}
+  record Tool(String name, String description, JsonNode inputSchema, JsonNode definition) {
+    /** A tool known by its name, description and input schema only (its whole entry: none). */
+    Tool(String name, String description, JsonNode inputSchema) {
+      this(name, description, inputSchema, null);
+    }
+  }
 
   /** The tools a server lists, and how long the list may be kept (milliseconds). */
   record Tools(List<Tool> tools, long keepMillis) {
