@@ -20,9 +20,39 @@ class TreeCostTest {
     return b.append(']').toString();
   }
 
-  static long used() {
-    for (int i = 0; i < 4; i++) System.gc();
+  static long heap() {
     return ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
+  }
+
+  /**
+   * The heap in use once collections stop finding garbage: a fixed number of collections may leave
+   * garbage from earlier tests that a later one frees, which made a parse look smaller than it is.
+   */
+  static long used() {
+    long last = Long.MAX_VALUE;
+    for (int i = 0; i < 20; i++) {
+      System.gc();
+      long now = heap();
+      if (now >= last - 64 * 1024) return Math.min(now, last);
+      last = now;
+    }
+    return last;
+  }
+
+  /**
+   * What parsing the text keeps on the heap, the largest of a few tries: a try that a collection of
+   * other garbage falls into reads too small, never too large, while its tree is kept reachable.
+   */
+  static long taken(String text) {
+    long most = 0;
+    for (int round = 0; round < 3; round++) {
+      long before = used();
+      JsonNode tree = Protocol.JSON.readTree(text);
+      long after = used();
+      java.lang.ref.Reference.reachabilityFence(tree);
+      most = Math.max(most, after - before);
+    }
+    return most;
   }
 
   @Test
@@ -40,13 +70,10 @@ class TreeCostTest {
             repeat("\"" + "s".repeat(1000) + "\"", mib),
             "{\"text\":\"" + "t".repeat(mib - 20) + "\"}");
     for (String text : shapes) {
-      long before = used();
-      JsonNode tree = Protocol.JSON.readTree(text);
-      long taken = used() - before;
+      long taken = taken(text);
       long bound = TreeCost.of(text);
       assertThat(bound).as(text.substring(0, 30) + ": took " + taken).isGreaterThanOrEqualTo(taken);
       assertThat(bound).as("not wildly over for " + text.substring(0, 30)).isLessThan(Math.max(4L * taken, 4L * text.length()));
-      assertThat(tree).isNotNull();
     }
   }
 
