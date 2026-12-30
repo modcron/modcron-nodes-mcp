@@ -288,6 +288,20 @@ class McpBridgeTest {
     }
   }
 
+  @Test
+  void aStopEndsTheWaitBetweenTriesOfARead() throws Exception {
+    try (StandInRemote own = new StandInRemote()) {
+      own.unavailable = true;
+      NodeHarness h = bridge(own.modern(), config(null, "get_quote")).start();
+      h.advance(Duration.ofSeconds(1)); // the read: its first try is answered 503, Retry-After 2 s
+      awaitCount(own.unavailableAnswers, 1);
+      h.close(); // the node stops during the wait before the second try
+      // the kit would try again after the 2 s the server asked for: give it twice that, then count
+      Thread.sleep(4000);
+      assertThat(own.unavailableAnswers.get()).as("no try after the stop").isEqualTo(1);
+    }
+  }
+
   static void awaitLog(NodeHarness h, String words) {
     long end = System.nanoTime() + Duration.ofSeconds(30).toNanos(); // a hang bound, not a time check
     while (h.log().stream().noneMatch(l -> l.contains(words))) {

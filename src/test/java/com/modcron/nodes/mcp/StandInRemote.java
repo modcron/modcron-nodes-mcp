@@ -71,6 +71,12 @@ final class StandInRemote implements AutoCloseable {
   /** While true, every request is refused as without the key (401): a key the server no longer takes. */
   volatile boolean refusing;
 
+  /** While true, every request is answered 503 with Retry-After: 2 (a server down for a moment). */
+  volatile boolean unavailable;
+
+  /** The requests answered 503. */
+  final AtomicInteger unavailableAnswers = new AtomicInteger();
+
   /** The requests refused with 401. */
   final AtomicInteger refused = new AtomicInteger();
 
@@ -209,6 +215,12 @@ final class StandInRemote implements AutoCloseable {
 
       @Override
       protected void service(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        if (unavailable) {
+          unavailableAnswers.incrementAndGet();
+          resp.setStatus(503);
+          resp.setHeader("Retry-After", "2");
+          return;
+        }
         if (refusing || !("Bearer " + KEY).equals(req.getHeader("Authorization"))) {
           refused.incrementAndGet();
           resp.setStatus(401);
