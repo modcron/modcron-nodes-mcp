@@ -60,7 +60,8 @@ endpoint's allowed origins.
 A call is sent **once and never again**: when its answer is lost or late, the error says the tool may have run and
 to check before calling it again. Requests that only read (`server/discover`, `initialize`, `tools/list`) are sent
 again after a lost connection or a gateway error (502, 503, 504); a repeated `initialize` can leave one unused
-session on the server, which servers usually end themselves. Simulate lists the server's tools and checks the arguments, but never calls the tool; it shows the call a
+session on the server, which servers usually end themselves. The session is closed in one try after the call; if
+that fails, the result still leaves the node, and the session is left to the server. Simulate lists the server's tools and checks the arguments, but never calls the tool; it shows the call a
 real run would make. An answer is read up to 10 MB, streamed answers (server-sent events) included, counted in the
 server's working memory. A server with little working memory refuses a smaller one.
 

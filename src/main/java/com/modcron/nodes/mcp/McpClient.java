@@ -109,6 +109,7 @@ final class McpClient implements AutoCloseable {
   }
 
   private final KitHttp http;
+  private final KitHttp goodbye;
   private final String path;
   private final RemoteServer server;
   private final NodeMemory memory;
@@ -116,9 +117,13 @@ final class McpClient implements AutoCloseable {
 
   /**
    * @param http a client for the server's origin, with the key given as a secret
+   * @param goodbye the same, but one that makes a single try: it ends a session. By then the tool has
+   *     run, and a stop that fell in a wait for another try would put the message back into the inbox
+   *     and have the tool called a second time.
    */
-  McpClient(KitHttp http, RemoteServer server, NodeMemory memory) {
+  McpClient(KitHttp http, KitHttp goodbye, RemoteServer server, NodeMemory memory) {
     this.http = http;
+    this.goodbye = goodbye;
     this.server = server;
     this.memory = memory;
     URI u = URI.create(server.url().strip());
@@ -298,7 +303,10 @@ final class McpClient implements AutoCloseable {
       return resultOf(post(body, headers, wait), method);
     }
 
-    /** Ends the session on the server, if it gave one; a server that keeps none says 405. */
+    /**
+     * Ends the session on the server, if it gave one, in one try and without a wait; a server that
+     * keeps none says 405.
+     */
     @Override
     public void close() {
       if (id == null) return;
@@ -306,7 +314,7 @@ final class McpClient implements AutoCloseable {
       KitRequest d = KitRequest.delete(path).idempotent().timeout(SHORT_WAIT);
       h.forEach(d::header);
       keyHeader().forEach(d::secretHeader);
-      try (KitAnswer ignored = http.send(d)) {
+      try (KitAnswer ignored = goodbye.send(d)) {
         // ended
       } catch (NodeError | RuntimeException e) {
         // the server ends idle sessions itself
@@ -576,5 +584,6 @@ final class McpClient implements AutoCloseable {
   @Override
   public void close() {
     http.close();
+    goodbye.close();
   }
 }

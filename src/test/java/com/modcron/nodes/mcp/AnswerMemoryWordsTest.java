@@ -52,7 +52,7 @@ class AnswerMemoryWordsTest {
       RemoteServer server = new RemoteServer(sdk.modernUrl(), null, null, "2026-07-28");
       KitHttp http =
           KitHttp.builder(HttpClient.newBuilder(), McpClient.origin(server)).waits(Thread::sleep).build();
-      try (McpClient client = new McpClient(http, server, memory)) {
+      try (McpClient client = new McpClient(http, http, server, memory)) {
         McpClient.Tool echo = client.tools(McpClient.Era.MODERN).find("echo");
         isFull.set(true);
         Throwable refused =
