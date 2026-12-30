@@ -52,6 +52,19 @@ endpoint's allowed origins.
   or in a header you name) and the protocol: `auto` asks the server (`server/discover`) and uses the stateless
   revision when it can, else the earlier revisions that open with `initialize` (with the server's session, closed
   after each use).
+- **How to sign in** (on the MCP server service): **A fixed key**, as above, or **Sign in**, for an MCP server
+  that asks you to sign in at its provider (OAuth). Deploy the service, then press **Sign in** in Settings ›
+  Services. Modcron finds where to sign in from the service's address (the 401 the server answers and its
+  protected-resource metadata, then the provider's metadata), registers itself at the provider when you left
+  the client id empty and the provider allows it, and lists the scopes the server offers: only what you tick is
+  asked for. **Keep me signed in**, where the provider offers it, lets Modcron renew the sign-in by itself;
+  without it you sign in again when the token ends. MCP Call then sends the sign-in's token, and not the key. A
+  token the server refuses is renewed once: a request that only reads is tried once more; a tool call is not
+  sent again, and the error says the tool was not run. Sign-in needs `https`, or `http` on this machine.
+  For a server on plain `http` elsewhere, use a fixed key.
+  If the provider's page says that it does not know the application while the service is still signed in,
+  sign out of the service, then sign in again: Modcron then registers itself anew. (With a client id you
+  typed in, Modcron registers nothing.)
 - **MCP Call** (a node): the tool (chosen from the server's list, or typed), where the arguments are in the message
   (by default the whole payload) and how long to wait. The arguments are checked against the tool's input schema
   before anything is sent. The result becomes the payload: `content`, `text` (the text blocks joined) and
@@ -69,6 +82,9 @@ server's working memory. A server with little working memory refuses a smaller o
 
 In automated tests and on a local Modcron server, not against any real MCP server or agent in use:
 
+- **Sign in:** the plugin's side only (the token sent, a refused token renewed once, a service that needs
+  signing in sending nothing, a fixed key unchanged), against this plugin's own endpoint code. Finding the
+  provider and the sign-in itself are the server's.
 - **MCP Call** against the official MCP Java SDK 2.2.0's test servers (its stateless server of the 2026-07-28
   revision, and its server that opens with `initialize`, which settles on 2025-11-25), and against this plugin's
   own endpoint code (both kinds).

@@ -3,6 +3,7 @@ package com.modcron.nodes.mcp;
 
 import com.modcron.node.Field;
 import com.modcron.node.FieldKind;
+import com.modcron.node.OAuth;
 import com.modcron.node.ServiceType;
 import java.util.List;
 
@@ -22,6 +23,13 @@ import java.util.List;
             + " on the command line (most examples) must be started in its HTTP mode, or have an"
             + " HTTP gateway in front of it.",
     icon = "plug")
+@OAuth(
+    discoverFromField = "url",
+    signInField = "authentication",
+    signInValue = RemoteServer.AUTHENTICATION_SIGN_IN,
+    scopesField = "scopes",
+    clientIdField = "clientId",
+    clientSecretField = "clientSecret")
 public record RemoteServer(
     @Field(
             label = "Address",
@@ -34,6 +42,7 @@ public record RemoteServer(
             label = "How to sign in",
             kind = FieldKind.SELECT,
             options = {AUTHENTICATION_KEY, AUTHENTICATION_SIGN_IN},
+            optionLabels = {"A fixed key", "Sign in"},
             defaultValue = "\"" + AUTHENTICATION_KEY + "\"",
             help =
                 "A fixed key: send the key below, or nothing if it is empty. Sign in: once the service"
@@ -82,7 +91,9 @@ public record RemoteServer(
             help =
                 "What you allow Modcron to do at the provider. Leave it empty and choose when you"
                     + " sign in: the Sign in window lists the scopes the server offers, and only what"
-                    + " you tick is asked for. Changing them needs a new sign-in.")
+                    + " you tick is asked for. If the MCP server lists no scopes, the ones typed here"
+                    + " are offered; with none here either, the provider decides, and the Sign in"
+                    + " window says so first. Changing them needs a new sign-in.")
         List<String> scopes,
     @Field(
             label = "Protocol",

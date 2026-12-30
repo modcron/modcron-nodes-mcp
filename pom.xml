@@ -21,8 +21,10 @@
   <properties>
     <maven.compiler.release>26</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <!-- The Node API the plugin compiles against; the server provides it and Jackson at run time. -->
-    <modcron.node-api.version>0.10.0</modcron.node-api.version>
+    <!-- The Node API the plugin compiles against; the server provides it and Jackson at run time.
+         Sign-in per service, found from the service's address (@OAuth discoverFromField, signInField)
+         needs the OAuth discovery Node API: a snapshot until it is released. -->
+    <modcron.node-api.version>0.26.0-SNAPSHOT</modcron.node-api.version>
     <!-- The Modcron build whose engine and test harness the tests run on (not the Node API). -->
     <modcron.version>0.3.0-SNAPSHOT</modcron.version>
     <!-- The plugin kit: its HTTP client is shaded into the plugin jar and relocated (MCP Call); its test
