@@ -9,6 +9,7 @@ import com.modcron.node.MemoryLease;
 import com.modcron.node.NodeError;
 import com.modcron.node.NodeMemory;
 import com.modcron.node.Overloaded;
+import java.lang.reflect.Method;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -419,12 +420,49 @@ final class McpClient implements AutoCloseable {
     try {
       lease = memory.reserve(cost);
     } catch (Overloaded e) {
-      throw new NodeError(
-          "The MCP server's answer (" + (text.length() >> 10) + " KB) is more than this server can read just now: " + e.getMessage());
+      throw new NodeError(noRoom(text.length(), cost, e));
     }
     try (lease) {
       return Protocol.JSON.readTree(text);
     }
+  }
+
+  /** {@code Overloaded.never()}, or null on a server whose Node API does not have it. */
+  private static final Method NEVER = neverMethod();
+
+  private static Method neverMethod() {
+    try {
+      return Overloaded.class.getMethod("never");
+    } catch (NoSuchMethodException older) {
+      return null;
+    }
+  }
+
+  /** Whether this server can never give what was asked, as far as it says. */
+  private static boolean never(Overloaded refusal) {
+    try {
+      return NEVER != null && (boolean) NEVER.invoke(refusal);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /**
+   * Why an answer cannot be read, in this node's own words: the engine's advise trying again,
+   * which here would call the tool a second time.
+   */
+  private static String noRoom(int length, long cost, Overloaded refusal) {
+    String answer = "The MCP server's answer (" + (length >> 10) + " KB)";
+    long mb = Math.ceilDiv(cost, 1L << 20);
+    if (never(refusal)) {
+      return answer + " is too large for this server: reading it takes about " + mb
+          + " MB of working memory besides the answer itself, more than this server can ever give one node."
+          + " Give the server more memory, or have the tool answer with less.";
+    }
+    return answer + " takes about " + mb
+        + " MB of working memory to read, besides the answer itself, and this server cannot give it now."
+        + " Give the server more memory (or raise modcron.work.memory), or have the tool"
+        + " answer with less.";
   }
 
   /**

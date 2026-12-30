@@ -62,7 +62,7 @@ to check before calling it again. Requests that only read (`server/discover`, `i
 again after a lost connection or a gateway error (502, 503, 504); a repeated `initialize` can leave one unused
 session on the server, which servers usually end themselves. Simulate lists the server's tools and checks the arguments, but never calls the tool; it shows the call a
 real run would make. An answer is read up to 10 MB, streamed answers (server-sent events) included, counted in the
-server's working memory.
+server's working memory. A server with little working memory refuses a smaller one.
 
 ### What it was tried against
 

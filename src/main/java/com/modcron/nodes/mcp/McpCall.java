@@ -39,7 +39,8 @@ import tools.jackson.databind.node.ObjectNode;
             + " tool's words. A call is sent once and never again, even when its answer is lost:"
             + " the error then says it may or may not have run. Simulate lists the server's tools"
             + " and checks the arguments, but never calls the tool: it shows the call a real run"
-            + " would make.")
+            + " would make. An answer is read up to 10 MB; a server with little working memory"
+            + " refuses a smaller one.")
 public class McpCall implements ProcessNode<McpCall.Config> {
 
   public record Config(
