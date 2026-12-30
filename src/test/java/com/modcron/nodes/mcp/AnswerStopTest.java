@@ -2,6 +2,7 @@
 package com.modcron.nodes.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.modcron.testing.NodeHarness;
 import com.sun.net.httpserver.HttpServer;
@@ -16,8 +17,9 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * A server's answer is read up to 10 MB, streamed answers included, as the help says, also on a
- * server with memory to spare. The stop is the plugin kit's default, which newer kits do not have:
- * a build on one of those must set it on the node's clients.
+ * server with memory to spare. The plugin sets the limit on every client it makes, as the plugin
+ * kit sets none by default. The configuration form's live list counts no working memory, so there
+ * the limit is all that keeps a huge answer out of the server's memory.
  */
 class AnswerStopTest {
 
@@ -69,6 +71,51 @@ class AnswerStopTest {
       } else {
         assertThat(h.nextError().error().what())
             .contains("may have been carried out", "larger than 10 MB, the most this node reads");
+      }
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @ParameterizedTest(name = "the form's tool list, {0} bytes past 10 MB")
+  @CsvSource({"0", "1"})
+  void theFormsToolListIsReadUpToTenMbAndRefusedPastIt(int past) throws Exception {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/mcp",
+        ex -> {
+          try (ex) {
+            JsonNode asked = Protocol.JSON.readTree(ex.getRequestBody().readAllBytes());
+            String head = "{\"jsonrpc\":\"2.0\",\"id\":" + asked.get("id") + ",\"result\":{\"tools\":[{\"name\":\"big\",\"description\":\"";
+            String tail = "\",\"inputSchema\":{\"type\":\"object\"}}]}}";
+            int fill = TEN_MB + past - head.length() - tail.length();
+            byte[] body = (head + "b".repeat(fill) + tail).getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, 0);
+            try (OutputStream out = ex.getResponseBody()) {
+              out.write(body);
+            }
+          } catch (IOException stoppedReading) {
+            // the form gave the answer up part way
+          }
+        });
+    server.start();
+    try (NodeHarness h =
+        NodeHarness.of(McpCall.class)
+            .service(
+                "remote",
+                new RemoteServer(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/mcp", null, null, "2026-07-28"))
+            .config(Map.of("server", "remote", "tool", "big"))
+            .start()) {
+      if (past == 0) {
+        // read whole: what stops it then is the engine's own limit on a form's list, after the read
+        assertThatThrownBy(() -> h.options("tool"))
+            .hasMessageContaining("more than a form can show")
+            .message()
+            .doesNotContain("larger than 10 MB");
+      } else {
+        assertThatThrownBy(() -> h.options("tool")).hasMessageContaining("larger than 10 MB");
       }
     } finally {
       server.stop(0);
