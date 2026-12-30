@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.modcron.nodes.mcp;
 
-import com.modcron.kit.KitHttp;
 import com.modcron.node.Choice;
 import com.modcron.node.DraftView;
 import com.modcron.node.Field;
@@ -224,12 +223,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
   }
 
   private static McpClient client(NodeHost<?> host, String serviceName, RemoteServer server) throws NodeError {
-    KitHttp.Builder b =
-        KitHttp.of(host, McpClient.origin(server))
-            .service("the MCP server '" + serviceName.strip() + "'")
-            .timeout(McpClient.SHORT_WAIT);
-    if (server.key() != null && !server.key().isBlank()) b.secret(server.key().strip());
-    return new McpClient(b.build(), b.maxTries(1).build(), server, host.memory());
+    return McpClient.forNode(host, serviceName, server);
   }
 
   /** The tools for the form: read from the server live. */
@@ -241,15 +235,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
     }
     RemoteServer server = form.service(config.server(), RemoteServer.class);
     if (server == null) throw new NodeError("There is no MCP server service called '" + config.server() + "'.");
-    KitHttp.Builder b =
-        KitHttp.builder(form.httpClient(), McpClient.origin(server))
-            .service("the MCP server '" + config.server().strip() + "'")
-            .timeout(Duration.ofSeconds(4))
-            .maxTries(1)
-            .waits(Thread::sleep);
-    if (server.key() != null && !server.key().isBlank()) b.secret(server.key().strip());
-    KitHttp http = b.build(); // it makes one try as it is
-    try (McpClient client = new McpClient(http, http, server, com.modcron.node.NodeMemory.UNCOUNTED)) {
+    try (McpClient client = McpClient.forForm(form, config.server(), server)) {
       List<Choice> choices = new ArrayList<>();
       for (McpClient.Tool t : client.tools(client.era()).tools()) {
         if (choices.size() >= 1000) break;

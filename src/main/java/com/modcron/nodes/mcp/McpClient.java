@@ -5,8 +5,11 @@ import com.modcron.kit.CallFailed;
 import com.modcron.kit.KitAnswer;
 import com.modcron.kit.KitHttp;
 import com.modcron.kit.KitRequest;
+import com.modcron.kit.Sleeper;
+import com.modcron.node.FormView;
 import com.modcron.node.MemoryLease;
 import com.modcron.node.NodeError;
+import com.modcron.node.NodeHost;
 import com.modcron.node.NodeMemory;
 import com.modcron.node.Overloaded;
 import java.lang.reflect.Method;
@@ -129,6 +132,57 @@ final class McpClient implements AutoCloseable {
     URI u = URI.create(server.url().strip());
     String p = u.getRawPath() == null || u.getRawPath().isEmpty() ? "/" : u.getRawPath();
     this.path = u.getRawQuery() == null ? p : p + "?" + u.getRawQuery();
+  }
+
+  /** A client for a running node, with the service's key. */
+  static McpClient forNode(NodeHost<?> host, String serviceName, RemoteServer server) throws NodeError {
+    return of(builder(host, serviceName, server), server, host.memory());
+  }
+
+  /**
+   * A client for a node that waits between tries in its own way, such as a trigger, which the kit
+   * gives no host wait.
+   */
+  static McpClient forNode(NodeHost<?> host, String serviceName, RemoteServer server, Sleeper waits)
+      throws NodeError {
+    return of(builder(host, serviceName, server).waits(waits), server, host.memory());
+  }
+
+  private static KitHttp.Builder builder(NodeHost<?> host, String serviceName, RemoteServer server)
+      throws NodeError {
+    return KitHttp.of(host, origin(server))
+        .service("the MCP server '" + serviceName.strip() + "'")
+        .timeout(SHORT_WAIT);
+  }
+
+  /**
+   * A client from a builder for the server's origin, which this gives the key; the goodbye client
+   * makes one try.
+   */
+  static McpClient of(KitHttp.Builder b, RemoteServer server, NodeMemory memory) {
+    credentials(b, server);
+    return new McpClient(b.build(), b.maxTries(1).build(), server, memory);
+  }
+
+  /**
+   * A client for a configuration form's live list: one try, a short wait, nothing counted in
+   * working memory.
+   */
+  static McpClient forForm(FormView form, String serviceName, RemoteServer server) throws NodeError {
+    KitHttp.Builder b =
+        KitHttp.builder(form.httpClient(), origin(server))
+            .service("the MCP server '" + serviceName.strip() + "'")
+            .timeout(Duration.ofSeconds(4))
+            .maxTries(1)
+            .waits(Thread::sleep);
+    credentials(b, server);
+    KitHttp http = b.build(); // it makes one try as it is
+    return new McpClient(http, http, server, NodeMemory.UNCOUNTED);
+  }
+
+  /** The key, blanked in every text the client writes. */
+  private static void credentials(KitHttp.Builder b, RemoteServer server) {
+    if (server.key() != null && !server.key().isBlank()) b.secret(server.key().strip());
   }
 
   /** The origin of a server's address (scheme, host, port), the base its client is made for. */
