@@ -202,6 +202,25 @@ class McpCallFromMessageTest {
   }
 
   @Test
+  void theSameNameOnAnotherEndpointIsAllowedSeenFromAnMcpToolAndFromABridge() {
+    JsonNode bridgeElsewhere = Protocol.JSON.readTree("{\"endpoint\":\"office\",\"prefix\":\"\",\"tools\":[\"get_quote\"]}");
+    JsonNode toolElsewhere = Protocol.JSON.readTree("{\"endpoint\":\"office\",\"name\":\"get_quote\"}");
+    DraftView d = draft(Map.of("mcp-bridge", List.of(bridgeElsewhere), "mcp-tool", List.of(toolElsewhere)), List.of(), true);
+    assertThat(problems(bridge("", null, "get_quote"), d, Severity.ERROR)).isEmpty();
+    McpTool.Config tool = new McpTool.Config("home", "get_quote", "d", List.of(), null, null);
+    assertThat(new McpTool().validate(tool, draft(Map.of("mcp-bridge", List.of(bridgeElsewhere)), List.of(), true)))
+        .noneMatch(p -> p.severity() == Severity.ERROR);
+  }
+
+  @Test
+  void aReadIntervalOfNoMinutesAndAWaitPastTheMostAreRefused() {
+    DraftView d = draft(Map.of(), List.of(), true);
+    McpBridge.Config never = new McpBridge.Config("home", "broker", List.of("get_quote"), "", null, 0);
+    assertThat(problems(never, d, Severity.ERROR)).singleElement().asString().contains("Read the tools every 1 to");
+    assertThat(problems(bridge("", 301, "get_quote"), d, Severity.ERROR)).singleElement().asString().contains("at most 300 seconds");
+  }
+
+  @Test
   void anMcpCallForTheSameServerThatWaitsAsLongAsTheBridgeIsWarnedAbout() {
     Map<String, Object> call = new HashMap<>(Map.of("server", "broker", "toolFrom", "message", "waitSeconds", 60));
     DraftView longer = draft(Map.of("mcp-call", List.of(Protocol.JSON.valueToTree(call))), List.of(), true);

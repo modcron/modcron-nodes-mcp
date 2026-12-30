@@ -210,7 +210,9 @@ public class McpBridge
     nextTry = host.now();
     retries = host.schedule().every(RETRY_TICK, run -> {
       Instant next = nextTry;
-      if (next != null && !host.now().isBefore(next)) read(host);
+      // half a tick early counts: the ticks keep their own beat, so a try due a little after one
+      // is not left to the next
+      if (next != null && !host.now().isBefore(next.minus(RETRY_TICK.dividedBy(2)))) read(host);
     });
   }
 
@@ -249,7 +251,10 @@ public class McpBridge
       }
       listing = listingOf(config, tools, host.now());
     } catch (NodeError e) {
-      if (stopping.getCount() == 0) return; // stopped meanwhile: a new instance says what it finds
+      if (stopping.getCount() == 0) { // stopped meanwhile: a new instance says what it finds
+        host.log().info("A read of the tools of the MCP server '" + config.server() + "' ended: the node was stopped.");
+        return;
+      }
       failed(host, config, e);
       return;
     }
@@ -290,12 +295,12 @@ public class McpBridge
     String offered = last.readAt() == null
         ? "Nothing is offered until a read works."
         : "The list read " + when(last.readAt()) + " is offered meanwhile.";
-    host.alarm(alarmWords("Check the MCP server service '" + config.server() + "': its tools could not be read. "
-        + offered + " " + e.getMessage()));
     Duration wait = retryWait == null ? RETRY_TICK : retryWait.multipliedBy(2);
     if (wait.compareTo(MAX_RETRY_WAIT) > 0) wait = MAX_RETRY_WAIT;
     retryWait = wait;
     nextTry = host.now().plus(wait);
+    host.alarm(alarmWords("Check the MCP server service '" + config.server() + "': its tools could not be read;"
+        + " next try " + when(nextTry) + ". " + offered + " " + e.getMessage()));
     if (troubleSince == null) {
       troubleSince = host.now();
       host.log().warn("Read the tools of the MCP server '" + config.server() + "': they could not be read, and the"

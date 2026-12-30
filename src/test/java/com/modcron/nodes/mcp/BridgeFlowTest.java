@@ -268,6 +268,16 @@ class BridgeFlowTest {
   }
 
   @Test
+  void aReplyFromAnErrorOutputWithNoPayloadIsAToolErrorNotAnEmptyAnswer() throws Exception {
+    bridge("broker_", List.of("get_quote"), a -> a,
+        failed -> failed.withPayload(tools.jackson.databind.node.NullNode.getInstance()));
+    remote.refusing = true;
+    CallToolResult r = agent.tool("broker_get_quote").arguments(Map.of("symbol", "AAPL")).call();
+    assertThat(r.isError()).isTrue();
+    assertThat(text(r)).startsWith("MCP Call failed: ");
+  }
+
+  @Test
   void argumentsThatDoNotFitAreRefusedAtTheBridgeBeforeTheFlow() throws Exception {
     bridge("broker_", List.of("place_order"), a -> a, false);
     CallToolResult r = agent.tool("broker_place_order").arguments(Map.of("symbol", "AAPL", "quantity", 0)).call();

@@ -154,7 +154,7 @@ class McpBridgeTest {
     String closed = "http://127.0.0.1:" + freePort() + "/mcp";
     try (NodeHarness h = started(bridge(StandInRemote.service(closed, StandInRemote.KEY), config(null, "get_quote")))) {
       assertThat(h.awaitAlarm().text())
-          .startsWith("Check the MCP server service 'broker': its tools could not be read. Nothing is offered");
+          .startsWith("Check the MCP server service 'broker': its tools could not be read; next try 2026-01-01 00:01 UTC. Nothing is offered");
       assertThat(names(h)).isEmpty();
       HttpReply r = call(h, "get_quote", "{\"symbol\":\"AAPL\"}");
       assertThat(words(r)).contains("have not been read yet");
@@ -242,6 +242,8 @@ class McpBridgeTest {
           awaitLog(old, "the tools of the MCP server");
           assertThat(names(now)).containsExactly("get_quote", "place_order");
           assertThat(old.log()).anyMatch(l -> l.contains("ended after this node was stopped; its list is dropped"));
+          old.close(); // the old instance's stop comes last: it must not remove the new one's list
+          assertThat(names(now)).containsExactly("get_quote", "place_order");
         }
       }
       // the kept list is the new instance's, not the one the old read brought
@@ -291,15 +293,92 @@ class McpBridgeTest {
   @Test
   void aStopEndsTheWaitBetweenTriesOfARead() throws Exception {
     try (StandInRemote own = new StandInRemote()) {
-      own.unavailable = true;
+      own.unavailable = true; // 503, Retry-After 10 s: the read waits that long before its next try
       NodeHarness h = bridge(own.modern(), config(null, "get_quote")).start();
-      h.advance(Duration.ofSeconds(1)); // the read: its first try is answered 503, Retry-After 2 s
+      h.advance(Duration.ofSeconds(1));
       awaitCount(own.unavailableAnswers, 1);
-      h.close(); // the node stops during the wait before the second try
-      // the kit would try again after the 2 s the server asked for: give it twice that, then count
-      Thread.sleep(4000);
-      assertThat(own.unavailableAnswers.get()).as("no try after the stop").isEqualTo(1);
+      h.close(); // the node stops during the wait
+      awaitLog(h, "ended: the node was stopped"); // the read has ended
+      assertThat(own.unavailableAnswers.get()).as("the stop ended the wait: no second try").isEqualTo(1);
     }
+  }
+
+  @Test
+  void aListKeptFromAnotherAddressIsNotOfferedWhenTheNewServerCannotBeReached(@TempDir Path data) throws Exception {
+    try (StandInRemote own = new StandInRemote();
+        NodeHarness h = started(bridge(own.modern(), config(null, "get_quote")).pluginData(data))) {
+      assertThat(names(h)).containsExactly("get_quote");
+    }
+    RemoteServer moved = StandInRemote.service("http://127.0.0.1:" + freePort() + "/mcp", StandInRemote.KEY);
+    try (NodeHarness h = started(bridge(moved, config(null, "get_quote")).pluginData(data))) {
+      assertThat(names(h)).isEmpty();
+    }
+  }
+
+  @Test
+  void theRetriesWaitOneTwoFourThenFiveMinutesAndStartAgainAtOneAfterAGoodRead() throws Exception {
+    try (StandInRemote own = new StandInRemote()) {
+      own.refusing = true;
+      Map<String, Object> config = config(null, "get_quote");
+      config.put("readMinutes", 60);
+      try (NodeHarness h = bridge(own.modern(), config).start()) {
+        h.advance(Duration.ofSeconds(1)); // the read at start, at 00:00, fails
+        awaitAlarm(h, "next try 2026-01-01 00:01 UTC");
+        // the tries: at 1 (next 2 on), at 3 (next 4 on), at 7 (next 5 on, the longest), at 12 (5 on)
+        int[] triesAt = {1, 3, 7, 12};
+        String[] nextAfter = {"00:03", "00:07", "00:12", "00:17"};
+        int minute = 0;
+        for (int i = 0; i < triesAt.length; i++) {
+          while (minute < triesAt[i]) {
+            h.advance(Duration.ofMinutes(1));
+            minute++;
+          }
+          awaitAlarm(h, "next try 2026-01-01 " + nextAfter[i] + " UTC");
+        }
+        own.refusing = false;
+        while (minute < 17) {
+          h.advance(Duration.ofMinutes(1));
+          minute++;
+        }
+        awaitLog(h, "can be read again");
+        assertThat(h.alarm()).as("the alarm ends with the first good read").isNull();
+        own.refusing = true;
+        while (minute < 60) { // the read at the interval fails: new trouble, a minute's wait again
+          h.advance(Duration.ofMinutes(1));
+          minute++;
+        }
+        awaitAlarm(h, "next try 2026-01-01 01:01 UTC");
+      }
+    }
+  }
+
+  static void awaitAlarm(NodeHarness h, String words) {
+    long end = System.nanoTime() + Duration.ofSeconds(30).toNanos(); // a hang bound, not a time check
+    while (h.alarm() == null || !h.alarm().text().contains(words)) {
+      if (System.nanoTime() > end) {
+        throw new AssertionError("No alarm with '" + words + "' in 30 s: " + (h.alarm() == null ? "none" : h.alarm().text()));
+      }
+      sleep();
+    }
+  }
+
+  @Test
+  void byHandOnlyATickedToolIsCalledAndOnlyWithArgumentsThatFit() throws Exception {
+    try (NodeHarness h = started(bridge(remote.modern(), config(null, "get_quote")))) {
+      org.assertj.core.api.Assertions.assertThatThrownBy(
+              () -> h.trigger("{\"tool\":\"place_order\",\"arguments\":{\"symbol\":\"A\",\"quantity\":1}}"))
+          .hasMessageContaining("one of the ticked tools (get_quote)");
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> h.trigger("{\"tool\":\"get_quote\",\"arguments\":{\"symbol\":7}}"))
+          .hasMessageContaining("arguments.symbol must be a string");
+      h.expectNothing(Duration.ofMillis(300));
+    }
+  }
+
+  @Test
+  void aToolThatSaysItOnlyReadsButAlsoDestroysIsMarked() {
+    assertThat(McpBridge.changesThings(Protocol.JSON.readTree(
+        "{\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":true}}"))).isTrue();
+    assertThat(McpBridge.changesThings(Protocol.JSON.readTree("{\"annotations\":{\"readOnlyHint\":true}}"))).isFalse();
   }
 
   static void awaitLog(NodeHarness h, String words) {
