@@ -117,6 +117,10 @@ server's own words.
   While the server cannot be reached or refuses the key, the agents get the last list read (kept for a restart,
   in the plugin's data folder) and the alarm says why; a call then goes to the flow, and MCP Call's words reach
   the agent. Before any list was read, nothing is offered.
+  To see changes sooner, set **Read the tools every** lower (1 minute at the least). The bridge does not hear a
+  server's `notifications/tools/list_changed`: it holds no open connection to the server (each read is one
+  request, or a session closed right after it), so there is nothing such a notice could arrive on; the next
+  read finds the change.
 - **Limits:** the endpoint's calls a minute count bridge calls too; the remote server's own limits come back as
   MCP Call's words (a call is sent once, never again); the wait: give the MCP Call a shorter wait than the bridge
   (the draft check warns when it is not).
