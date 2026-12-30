@@ -28,8 +28,9 @@ class JarIT {
       String types =
           new String(jar.getInputStream(jar.getEntry("META-INF/modcron/node-types")).readAllBytes(), StandardCharsets.UTF_8);
       assertThat(types.lines().map(String::strip).filter(l -> !l.isEmpty() && !l.endsWith("package-info")).sorted())
-          .as("the jar registers the plugin's five types")
+          .as("the jar registers the plugin's six types")
           .containsExactly(
+              "com.modcron.nodes.mcp.McpBridge",
               "com.modcron.nodes.mcp.McpCall",
               "com.modcron.nodes.mcp.McpEndpoint",
               "com.modcron.nodes.mcp.McpError",

@@ -59,6 +59,14 @@ final class TestEndpoint implements EndpointHost {
     return new ArrayList<>(members);
   }
 
+  /** The bridges' remote tools, made afresh at each request (as the server's adapter does). */
+  volatile java.util.function.Supplier<List<OfferedTool>> bridges = List::of;
+
+  @Override
+  public List<OfferedTool> bridged() {
+    return bridges.get();
+  }
+
   volatile NodeMemory memory = NodeMemory.UNCOUNTED;
 
   @Override

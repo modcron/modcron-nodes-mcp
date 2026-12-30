@@ -29,8 +29,9 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * One MCP endpoint's protocol: each HTTP request to its path, from the checks every request passes
  * (origin, key, method, headers, version) to the answer. Stateless: nothing is kept between
- * requests but the calls-per-minute count. A tool call is handed to its MCP Tool node and
- * answered when the flow replies; everything else is answered at once.
+ * requests but the calls-per-minute count. A tool call is handed to the node that offers it (an MCP
+ * Tool, or the MCP Bridge of a remote tool) and answered when the flow replies; everything else is
+ * answered at once.
  */
 final class McpServer {
   /** The largest request body read; an agent's call is far smaller. */
@@ -392,46 +393,52 @@ final class McpServer {
     return info;
   }
 
-  /** The tools offered now: the enabled members, by name, the first of each name. */
-  List<EndpointHost.ToolMember> tools() {
-    List<EndpointHost.ToolMember> enabled = new ArrayList<>();
-    for (EndpointHost.ToolMember m : host.members()) {
-      if (m.enabled() && ToolSchemas.TOOL_NAME.matcher(m.config().nameStripped()).matches()) {
-        enabled.add(m);
+  /**
+   * The tools offered now: the enabled MCP Tool members and the bridges' remote tools that are
+   * available, by name, the first of each name (the draft check refuses a name offered twice; this
+   * holds when it could not see both).
+   */
+  List<OfferedTool> tools() {
+    List<OfferedTool> enabled = new ArrayList<>();
+    List<OfferedTool> all = new ArrayList<>(host.members());
+    all.addAll(host.bridged());
+    for (OfferedTool t : all) {
+      if (t.enabled() && t.unavailable() == null && ToolSchemas.TOOL_NAME.matcher(t.name()).matches()) {
+        enabled.add(t);
       }
     }
-    enabled.sort(
-        Comparator.comparing((EndpointHost.ToolMember m) -> m.config().nameStripped())
-            .thenComparing(EndpointHost.ToolMember::nodeId));
+    enabled.sort(Comparator.comparing(OfferedTool::name).thenComparing(OfferedTool::nodeId));
     Set<String> names = new HashSet<>();
-    List<EndpointHost.ToolMember> tools = new ArrayList<>();
-    for (EndpointHost.ToolMember m : enabled) {
-      if (names.add(m.config().nameStripped())) {
-        tools.add(m);
-      } else if (warnedDuplicates.add(m.nodeId())) { // once per left-out node, not per request
+    List<OfferedTool> tools = new ArrayList<>();
+    for (OfferedTool t : enabled) {
+      if (names.add(t.name())) {
+        tools.add(t);
+      } else if (warnedDuplicates.add(t.nodeId() + " " + t.name())) { // once per left-out tool, not per request
         host.log()
             .warn(
-                "Two MCP Tool nodes on this endpoint are called '"
-                    + m.config().nameStripped()
-                    + "': only the first is offered; '"
-                    + m.nodeName()
+                "Two tools on this endpoint are called '"
+                    + t.name()
+                    + "': only the first is offered; the one of '"
+                    + t.nodeName()
                     + "' is left out.");
       }
     }
     return tools;
   }
 
+  /** Why a tool of this name is not offered now though a bridge has it ticked, or null. */
+  private String unavailable(String name) {
+    for (OfferedTool t : host.bridged()) {
+      if (t.enabled() && t.name().equals(name) && t.unavailable() != null) return t.unavailable();
+    }
+    return null;
+  }
+
   private ObjectNode toolsList(boolean modern) {
     ObjectNode r = Protocol.NODES.objectNode();
     ArrayNode list = r.putArray("tools");
-    for (EndpointHost.ToolMember m : tools()) {
-      McpTool.Config c = m.config();
-      ObjectNode t = list.addObject();
-      t.put("name", c.nameStripped());
-      if (c.description() != null && !c.description().isBlank()) {
-        t.put("description", c.description().strip());
-      }
-      t.set("inputSchema", ToolSchemas.inputSchema(c.inputsOrNone()));
+    for (OfferedTool t : tools()) {
+      list.add(t.definition());
     }
     if (modern) {
       cacheable(r);
@@ -446,23 +453,27 @@ final class McpServer {
       return;
     }
     String name = nameNode.stringValue();
-    EndpointHost.ToolMember member = null;
-    for (EndpointHost.ToolMember m : tools()) {
-      if (m.config().nameStripped().equals(name)) {
-        member = m;
+    OfferedTool member = null;
+    for (OfferedTool t : tools()) {
+      if (t.name().equals(name)) {
+        member = t;
         break;
       }
     }
     if (member == null) {
+      String why = unavailable(name);
+      if (why != null) {
+        reply.send(ok(id, era, Protocol.toolError(why))); // an agent with an older list: told in words
+        return;
+      }
       reply.send(json(era.modern() ? 400 : 200, Protocol.error(id, Protocol.INVALID_PARAMS, "Unknown tool: " + name)));
       return;
     }
-    McpTool.Config config = member.config();
     JsonNode arguments = params.get("arguments");
     if (arguments == null || arguments.isNull()) {
       arguments = Protocol.NODES.objectNode();
     }
-    List<String> wrong = ToolSchemas.check(config.inputsOrNone(), arguments);
+    List<String> wrong = member.check(arguments);
     if (!wrong.isEmpty()) {
       // refused before the limit is counted: a model correcting its arguments uses up no calls
       reply.send(
@@ -484,12 +495,12 @@ final class McpServer {
       return;
     }
     ToolCaller caller =
-        new ToolCaller(reply, result -> envelope(id, era, result), config, host.memory(), held::release);
+        new ToolCaller(reply, result -> envelope(id, era, result), member, host.memory(), held::release);
     try {
       // the arguments' tree goes to the flow as it is (no copy): from here the engine counts it as
       // the message's payload
       held.handOver(); // from here the caller gives it back, once the call ends
-      member.call(arguments, Duration.ofSeconds(config.waitSecondsOrDefault()), caller);
+      member.call(arguments, Duration.ofSeconds(member.waitSeconds()), caller);
     } catch (Overloaded e) {
       held.release();
       reply.send(

@@ -1,8 +1,9 @@
 # Modcron MCP nodes
 
 **Beta.** Needs a Modcron server with Node API 0.26 or later. Both directions: flows as tools for agents (the
-**MCP endpoint** service, **MCP Tool** and **MCP Error**), and other MCP servers' tools in a flow (**MCP Call** and
-the **MCP server** service).
+**MCP endpoint** service, **MCP Tool** and **MCP Error**), other MCP servers' tools in a flow (**MCP Call** and
+the **MCP server** service), and both at once: other servers' tools offered on your own endpoint, with a flow in
+between (**MCP Bridge**).
 
 Flows as tools for AI agents, and other MCP servers' tools in flows. An agent that speaks the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP) connects to an endpoint on Modcron's flows port, sees
@@ -68,7 +69,10 @@ endpoint's allowed origins.
 - **MCP Call** (a node): the tool (chosen from the server's list, or typed), where the arguments are in the message
   (by default the whole payload) and how long to wait. The arguments are checked against the tool's input schema
   before anything is sent. The result becomes the payload: `content`, `text` (the text blocks joined) and
-  `structuredContent` when the tool gives one. A tool error leaves by the error output with the tool's words.
+  `structuredContent` when the tool gives one. A tool error leaves by the error output with the tool's words, its
+  payload marked `isError: true`. **Tool from**: `fixed` (the tool named here) or `message` (the tool an MCP Bridge
+  was called for, see below). A new MCP Call waits 25 s, less than the 30 s an MCP Bridge or MCP Tool waits for
+  its reply, so a slow call's words reach the agent in time; a node saved before keeps its 60 s.
 
 A call is sent **once and never again**: when its answer is lost or late, the error says the tool may have run and
 to check before calling it again. Requests that only read (`server/discover`, `initialize`, `tools/list`) are sent
@@ -77,6 +81,48 @@ session on the server, which servers usually end themselves. The session is clos
 that fails, the result still leaves the node, and the session is left to the server. Simulate lists the server's tools and checks the arguments, but never calls the tool; it shows the call a
 real run would make. An answer is read up to 10 MB, streamed answers (server-sent events) included, counted in the
 server's working memory. A server with little working memory refuses a smaller one.
+
+## Bridging other MCP servers onto your endpoint
+
+**MCP Bridge** (a trigger) offers tools of another MCP server on one of your MCP endpoints, with a flow between
+the agent and that server: to log each call, change an argument, refuse a call, or ask for an approval.
+
+    MCP Bridge → (your nodes) → MCP Call (Tool from: message) → the MCP Bridge's reply connector
+                                MCP Call's error output → MCP Error → the reply connector
+
+Wired straight to MCP Call and back, the bridge passes everything through: the agent gets the remote tool's
+result as it is (text, images, audio, resource links, structured content) and its tool errors in the remote
+server's own words.
+
+- **Settings:** the endpoint, the MCP server, the **tools to offer** (ticked from the server's list; **none is
+  offered until ticked**; a tool that does not say it only reads is marked *changes things* in the list), a
+  **name prefix** (agents call `get_quote` as `broker_get_quote`; the remote server gets its own name), the wait
+  (30 s by default, the flows listener's own) and how often the list is read again (every 5 minutes by default).
+- **What agents see:** each ticked tool under the prefix, with the remote server's own description, title,
+  input and output schemas, icons and hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
+  `openWorldHint`), passed on unchanged. The hints are the remote server's claims, not checked here; a node in
+  between can make an output schema untrue.
+- **One call is one message.** The payload is the agent's arguments, already checked against the remote tool's
+  input schema (a call that does not fit is refused in words and the flow never sees it). The message's
+  **tags** say which tool; they are the bridge's contract, so route on them:
+  - `mcp-tool:<name>`: the tool's name on the remote server, without the prefix (what MCP Call calls);
+  - `mcp-name:<name>`: the name the agent called, with the prefix;
+  - `mcp-server:<service>`: the MCP server service the tool is from.
+- **Several bridges on one endpoint** are the usual case: one per server, each with its own prefix, beside your
+  own MCP Tools. A tool name offered twice on one endpoint (two bridges without a prefix, or a bridge tool named as
+  an MCP Tool) is refused before deploy, by both nodes.
+- **When the list is read:** at start, then every few minutes. A tool changed on the server is offered changed
+  from the next read; a ticked tool the server no longer lists leaves the list, the node's alarm names it, and an
+  agent calling it from an older list is told in words. A tool new on the server is not offered until ticked.
+  While the server cannot be reached or refuses the key, the agents get the last list read (kept for a restart,
+  in the plugin's data folder) and the alarm says why; a call then goes to the flow, and MCP Call's words reach
+  the agent. Before any list was read, nothing is offered.
+- **Limits:** the endpoint's calls a minute count bridge calls too; the remote server's own limits come back as
+  MCP Call's words (a call is sent once, never again); the wait: give the MCP Call a shorter wait than the bridge
+  (the draft check warns when it is not).
+- **What it does not do:** resources, prompts, sampling, elicitation, completion, progress, tasks and list-change
+  notifications are not bridged (only tools); the remote server's instructions are not passed on; stdio servers
+  as for MCP Call.
 
 ### What it was tried against
 
@@ -91,6 +137,10 @@ In automated tests and on a local Modcron server, not against any real MCP serve
 - **The endpoint** against the same SDK's clients of both kinds, in tests and on a local Modcron server (128 MB
   heap, also on one CPU): tools listed and called through flows, tool errors through MCP Error, a wrong key,
   tools switched off and on, a redeploy.
+
+- **MCP Bridge** against a stand-in server with a fixed key built on the same SDK (both kinds), with the SDK's
+  stateless client as the agent: three bridges and an MCP Tool on one endpoint, a node between that changes an
+  argument and one that refuses, the server down and refusing the key, a tool removed and one changed.
 
 So the revisions exercised are 2026-07-28 and 2025-11-25. The earlier ones (2025-06-18, 2025-03-26, 2024-11-05)
 are written from the specification and not tried.

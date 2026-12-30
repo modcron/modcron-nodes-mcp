@@ -19,7 +19,8 @@ import tools.jackson.databind.JsonNode;
  * The MCP endpoint as the server runs it: one per MCP endpoint service, owning its path. It adapts
  * the server's endpoint host to the plugin's own {@link EndpointHost}, which the protocol code
  * ({@link McpServer}) is written against: the members of type MCP Tool become the tools, read from
- * the server's snapshot and rebuilt only when its generation moves.
+ * the server's snapshot and rebuilt only when its generation moves; the members of type MCP Bridge
+ * offer the remote tools their nodes read last ({@link BridgeTools}), looked up at each request.
  */
 public class McpEndpointRunner implements ServiceEndpoint<McpEndpoint> {
   private volatile McpServer server;
@@ -48,10 +49,13 @@ public class McpEndpointRunner implements ServiceEndpoint<McpEndpoint> {
   static final class Adapter implements EndpointHost {
     private final com.modcron.node.EndpointHost<McpEndpoint> host;
 
-    /** The tools as of a snapshot's generation: read again only when it moves. */
-    private record Tools(long generation, List<ToolMember> tools) {}
+    /**
+     * The MCP Tool members and the bridge members as of a snapshot's generation: read again only
+     * when it moves.
+     */
+    private record Tools(long generation, List<ToolMember> tools, List<Member> bridges) {}
 
-    private volatile Tools tools = new Tools(Long.MIN_VALUE, List.of());
+    private volatile Tools tools = new Tools(Long.MIN_VALUE, List.of(), List.of());
 
     Adapter(com.modcron.node.EndpointHost<McpEndpoint> host) {
       this.host = host;
@@ -64,11 +68,31 @@ public class McpEndpointRunner implements ServiceEndpoint<McpEndpoint> {
 
     @Override
     public List<ToolMember> members() {
+      return snapshot().tools();
+    }
+
+    @Override
+    public List<OfferedTool> bridged() {
+      List<OfferedTool> list = new ArrayList<>();
+      for (Member member : snapshot().bridges()) {
+        // the members are the snapshot's; the lists are read afresh, as a bridge changes its own
+        BridgeTools.Listing listing = BridgeTools.get(member.namespaceId(), member.nodeId());
+        list.addAll(BridgedTool.of(member, member.shown(), listing));
+      }
+      return list;
+    }
+
+    private Tools snapshot() {
       Members m = host.members();
       Tools t = tools;
-      if (t.generation() == m.generation()) return t.tools();
+      if (t.generation() == m.generation()) return t;
       List<ToolMember> list = new ArrayList<>();
+      List<Member> bridges = new ArrayList<>();
       for (Member member : m.all()) {
+        if ("mcp-bridge".equals(member.type())) {
+          bridges.add(member);
+          continue;
+        }
         if (!"mcp-tool".equals(member.type())) continue;
         McpTool.Config config;
         try {
@@ -79,9 +103,9 @@ public class McpEndpointRunner implements ServiceEndpoint<McpEndpoint> {
         }
         list.add(new Tool(member, config));
       }
-      Tools fresh = new Tools(m.generation(), List.copyOf(list));
+      Tools fresh = new Tools(m.generation(), List.copyOf(list), List.copyOf(bridges));
       tools = fresh;
-      return fresh.tools();
+      return fresh;
     }
 
     @Override

@@ -219,6 +219,12 @@ public class McpTool
                     + config.endpoint().strip()
                     + "': tool names are unique on an endpoint."));
       }
+      if (!taken) {
+        // an MCP Bridge's remote tools: a member's shown offers, or a bridge's config in this namespace
+        for (String clash : EndpointNames.bridgeClashes(config.endpoint().strip(), name, draft)) {
+          problems.add(Problem.error("name", clash));
+        }
+      }
     }
     if (config.description() == null || config.description().isBlank()) {
       problems.add(

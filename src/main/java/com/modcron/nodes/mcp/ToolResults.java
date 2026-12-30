@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.modcron.nodes.mcp;
 
+import com.modcron.node.ErrorRecord;
 import com.modcron.node.Message;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -30,8 +31,23 @@ final class ToolResults {
   static final String DEFAULT_ERROR_FLAG = "payload.isError";
 
   static ObjectNode fromReply(Message reply, String errorFlagPath) {
+    return fromReply(reply, errorFlagPath, false);
+  }
+
+  /**
+   * @param errorRecordIsToolError a reply that carries an error record and is not flagged becomes a
+   *     tool error in the error's words, not a result made of its payload
+   */
+  static ObjectNode fromReply(Message reply, String errorFlagPath, boolean errorRecordIsToolError) {
+    boolean flagged = isFlagged(reply, errorFlagPath);
+    if (!flagged && errorRecordIsToolError && reply.error() != null) {
+      ErrorRecord e = reply.error();
+      String what = e.what() == null || e.what().isBlank() ? "it failed." : e.what().strip();
+      String node = e.nodeName() == null || e.nodeName().isBlank() ? "A node of the tool's flow" : e.nodeName().strip();
+      return Protocol.toolError(node + " failed: " + what);
+    }
     ObjectNode result = fromPayload(reply.payload());
-    if (isFlagged(reply, errorFlagPath)) {
+    if (flagged) {
       result.put("isError", true);
     }
     return result;

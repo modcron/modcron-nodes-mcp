@@ -21,7 +21,7 @@ import tools.jackson.databind.node.ObjectNode;
 final class ToolCaller implements HeldCaller {
   private final PendingReply reply;
   private final Function<ObjectNode, ObjectNode> envelope;
-  private final McpTool.Config config;
+  private final OfferedTool tool;
   private final NodeMemory memory;
 
   /** Gives back the request's memory: the call has ended. */
@@ -34,13 +34,13 @@ final class ToolCaller implements HeldCaller {
   ToolCaller(
       PendingReply reply,
       Function<ObjectNode, ObjectNode> envelope,
-      McpTool.Config config,
+      OfferedTool tool,
       NodeMemory memory,
       Runnable ended) {
     this.ended = ended;
     this.reply = reply;
     this.envelope = envelope;
-    this.config = config;
+    this.tool = tool;
     this.memory = memory;
   }
 
@@ -66,14 +66,14 @@ final class ToolCaller implements HeldCaller {
       return hand(
           Protocol.toolError(
               "The tool '"
-                  + config.nameStripped()
+                  + tool.name()
                   + "' ran, but its result ("
                   + size(length)
                   + ") is more than this server can send just now. It has done what it does:"
                   + " check before calling it again, and ask for less."));
     }
     try (lease) {
-      return hand(ToolResults.fromReply(message, config.errorFlag()));
+      return hand(ToolResults.fromReply(message, tool.errorFlag(), tool.errorRecordIsToolError()));
     }
   }
 
@@ -169,7 +169,7 @@ final class ToolCaller implements HeldCaller {
   @Override
   public Answered timedOut() {
     ended.run();
-    return hand(Protocol.toolError(timedOutWords(config)));
+    return hand(Protocol.toolError(timedOutWords(tool.name(), tool.waitSeconds())));
   }
 
   @Override
@@ -178,16 +178,20 @@ final class ToolCaller implements HeldCaller {
     return hand(
         Protocol.toolError(
             "The tool '"
-                + config.nameStripped()
+                + tool.name()
                 + "' could not finish this call: it was stopped or changed meanwhile, and may have"
                 + " done part of its work. Check before calling it again."));
   }
 
   static String timedOutWords(McpTool.Config config) {
+    return timedOutWords(config.nameStripped(), config.waitSecondsOrDefault());
+  }
+
+  static String timedOutWords(String name, int waitSeconds) {
     return "The tool '"
-        + config.nameStripped()
+        + name
         + "' did not answer in time (it waits "
-        + config.waitSecondsOrDefault()
+        + waitSeconds
         + " s). It may still finish its work: check before calling it again.";
   }
 

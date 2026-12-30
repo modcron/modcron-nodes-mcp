@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 class ShippedTypesTest {
 
   @Test
-  void thePluginRegistersItsFiveTypes() throws Exception {
+  void thePluginRegistersItsSixTypes() throws Exception {
     List<String> registered;
     // the index the Node API's annotation processor writes into the plugin's own classes
     java.nio.file.Path classes =
@@ -31,6 +31,7 @@ class ShippedTypesTest {
     }
     assertThat(registered)
         .containsExactly(
+            "com.modcron.nodes.mcp.McpBridge",
             "com.modcron.nodes.mcp.McpCall",
             "com.modcron.nodes.mcp.McpEndpoint",
             "com.modcron.nodes.mcp.McpError",

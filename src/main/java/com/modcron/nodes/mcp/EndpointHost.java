@@ -7,6 +7,7 @@ import com.modcron.node.NodeMemory;
 import java.time.Duration;
 import java.util.List;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * What a running MCP endpoint needs from the server: its settings, the tool nodes that name it, and
@@ -23,6 +24,15 @@ interface EndpointHost {
    */
   List<ToolMember> members();
 
+  /**
+   * The remote tools the MCP Bridge nodes that name this endpoint offer, deployed now, enabled or
+   * not, ticked tools that are gone from their server included (with {@link
+   * OfferedTool#unavailable}), read at the moment of the call (cheap: the bridges keep their lists).
+   */
+  default List<OfferedTool> bridged() {
+    return List.of();
+  }
+
   Logger log();
 
   /**
@@ -33,14 +43,49 @@ interface EndpointHost {
   NodeMemory memory();
 
   /** One deployed MCP Tool node of this endpoint. */
-  interface ToolMember {
+  interface ToolMember extends OfferedTool {
+    @Override
     String nodeId();
 
+    @Override
     String nodeName();
 
     McpTool.Config config();
 
+    @Override
     boolean enabled();
+
+    @Override
+    default String name() {
+      return config().nameStripped();
+    }
+
+    @Override
+    default ObjectNode definition() {
+      McpTool.Config c = config();
+      ObjectNode t = Protocol.NODES.objectNode();
+      t.put("name", c.nameStripped());
+      if (c.description() != null && !c.description().isBlank()) {
+        t.put("description", c.description().strip());
+      }
+      t.set("inputSchema", ToolSchemas.inputSchema(c.inputsOrNone()));
+      return t;
+    }
+
+    @Override
+    default List<String> check(JsonNode arguments) {
+      return ToolSchemas.check(config().inputsOrNone(), arguments);
+    }
+
+    @Override
+    default int waitSeconds() {
+      return config().waitSecondsOrDefault();
+    }
+
+    @Override
+    default String errorFlag() {
+      return config().errorFlag();
+    }
 
     /**
      * Hands one call to the node: it emits the arguments as a message and holds {@code caller}
@@ -53,6 +98,7 @@ interface EndpointHost {
      * @throws com.modcron.node.NodeError the node refused or failed to take the call, in words
      *     (caller not kept)
      */
+    @Override
     void call(JsonNode arguments, Duration deadline, HeldCaller caller) throws com.modcron.node.NodeError;
   }
 }
