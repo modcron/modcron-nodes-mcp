@@ -127,7 +127,8 @@ a text, or a tool result (`{"content": [...]}`), is sent as the answer, so a flo
   an enable reads it within a minute.
 - **Limits:** the endpoint's calls a minute count bridge calls too; the remote server's own limits come back as
   MCP Call's words (a call is sent once, never again); the wait: give the MCP Call a shorter wait than the bridge
-  (the draft check warns when it is not).
+  (the draft check warns when it is not). A new MCP Call in the editor waits 25 s; one written in a flow by
+  hand or through the Server API without a wait time waits 60 s, so give it one there.
 - **What it does not do:** resources, prompts, sampling, elicitation, completion, progress, tasks and list-change
   notifications are not bridged (only tools); the remote server's instructions are not passed on; stdio servers
   as for MCP Call.
