@@ -7,9 +7,11 @@ import static com.modcron.nodes.mcp.McpBridgeTest.names;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.modcron.testing.NodeHarness;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -73,6 +75,32 @@ class BridgeSignInTest {
       assertThat(h.renewals("broker")).isEqualTo(1);
       assertThat(remote.refused.get()).isEqualTo(1); // the refused token, once; the renewed one is taken
       assertThat(String.join("\n", h.log())).doesNotContain(TOKEN).doesNotContain("a-token-that-ran-out");
+    }
+  }
+
+  @Test
+  void startedWhileSignedOutTheBridgeOffersTheListItKeptAndTheAlarmSaysToSignIn(@TempDir Path data) throws Exception {
+    try (StandInRemote remote = new StandInRemote()) {
+      try (NodeHarness h = started(bridge(remote).accessToken("broker", TOKEN).pluginData(data))) {
+        assertThat(names(h)).containsExactly("broker_get_quote", "broker_place_order");
+      }
+      // a restart after the sign-in ended: the service's settings are not handed out
+      try (NodeHarness h = bridge(remote).accessTokenNeedsSigningIn("broker").pluginData(data).start()) {
+        h.advance(Duration.ofSeconds(1));
+        assertThat(h.awaitAlarm().text()).startsWith("Sign in to the MCP server service 'broker' again");
+        assertThat(names(h)).containsExactly("broker_get_quote", "broker_place_order");
+      }
+    }
+  }
+
+  @Test
+  void aTokenRefusedEvenAfterItsRenewalAlsoSaysToSignInFirst() throws Exception {
+    try (StandInRemote remote = new StandInRemote();
+        NodeHarness h = started(bridge(remote).accessToken("broker", TOKEN))) {
+      remote.refusing = true; // every token is refused now, a renewed one too
+      h.renewedAccessToken("broker", "another-token-it-refuses");
+      h.advance(Duration.ofMinutes(5));
+      assertThat(h.awaitAlarm().text()).startsWith("Sign in to the MCP server service 'broker' again");
     }
   }
 

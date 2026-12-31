@@ -299,7 +299,7 @@ public class McpBridge
     if (wait.compareTo(MAX_RETRY_WAIT) > 0) wait = MAX_RETRY_WAIT;
     retryWait = wait;
     nextTry = host.now().plus(wait);
-    String first = e instanceof com.modcron.node.NeedsSigningIn
+    String first = signInEnded(host, config, e)
         ? "Sign in to the MCP server service '" + config.server() + "' again (Settings › Services): its tools could not be read;"
         : "Check the MCP server service '" + config.server() + "': its tools could not be read;";
     host.alarm(alarmWords(first + " next try by " + when(nextTry) + ". " + offered + " " + e.getMessage()));
@@ -307,6 +307,22 @@ public class McpBridge
       troubleSince = host.now();
       host.log().warn("Read the tools of the MCP server '" + config.server() + "': they could not be read, and the"
           + " node tries again within " + MAX_RETRY_WAIT.toMinutes() + " minutes: " + e.getMessage());
+    }
+  }
+
+  /**
+   * The service signs in and its sign-in no longer works: it needs signing in, or the server refused
+   * its token (401) even after a renewal. Not a refusal for want of a right (403), which signing in
+   * the same way does not cure.
+   */
+  private static boolean signInEnded(TriggerHost<Config> host, Config config, NodeError e) {
+    if (e instanceof com.modcron.node.NeedsSigningIn) return true;
+    if (!(e instanceof McpClient.KeyRefused) || String.valueOf(e.getMessage()).contains("(403)")) return false;
+    try {
+      RemoteServer server = host.service(config.server(), RemoteServer.class);
+      return server != null && server.signsIn();
+    } catch (NodeError other) {
+      return other instanceof com.modcron.node.NeedsSigningIn;
     }
   }
 
@@ -376,8 +392,15 @@ public class McpBridge
     try {
       if (!Files.isRegularFile(file) || Files.size(file) > MAX_SAVED_BYTES) return BridgeTools.Listing.NONE;
       JsonNode saved = Protocol.JSON.readTree(Files.readAllBytes(file));
-      if (!saved.path("address").asString("").equals(addressOf(host))
-          || !saved.path("ticked").equals(Protocol.JSON.valueToTree(host.config().ticked()))) {
+      boolean sameServer;
+      try {
+        sameServer = saved.path("address").asString("").equals(addressOf(host));
+      } catch (com.modcron.node.NeedsSigningIn signedOut) {
+        // its settings are not handed out until it is signed in again: the list kept for the same
+        // service is offered meanwhile, and the first good read after the sign-in replaces it
+        sameServer = saved.path("service").asString("").equals(host.config().server().strip());
+      }
+      if (!sameServer || !saved.path("ticked").equals(Protocol.JSON.valueToTree(host.config().ticked()))) {
         return BridgeTools.Listing.NONE;
       }
       List<BridgeTools.Remote> tools = new ArrayList<>();
@@ -408,6 +431,7 @@ public class McpBridge
     try {
       ObjectNode saved = Protocol.NODES.objectNode();
       saved.put("address", addressOf(host));
+      saved.put("service", config.server().strip());
       saved.set("ticked", Protocol.JSON.valueToTree(config.ticked()));
       saved.put("readAt", listing.readAt().toString());
       ArrayNode tools = saved.putArray("tools");
