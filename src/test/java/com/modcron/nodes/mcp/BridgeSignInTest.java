@@ -127,6 +127,25 @@ class BridgeSignInTest {
   }
 
   @Test
+  void withTheLongestServiceNameTheAlarmStillSaysWhatToDoFirstWithinItsLength() throws Exception {
+    String name = "s".repeat(100); // the longest service name a server takes
+    java.util.Map<String, Object> config = config("broker_", "get_quote");
+    config.put("server", name);
+    try (StandInRemote remote = new StandInRemote();
+        NodeHarness h = NodeHarness.of(McpBridge.class)
+            .service("home", TestEndpoint.settings(60, List.of()))
+            .service(name, signsIn(remote))
+            .config(config)
+            .accessTokenNeedsSigningIn(name)
+            .start()) {
+      h.advance(Duration.ofSeconds(1));
+      String alarm = h.awaitAlarm().text();
+      assertThat(alarm).startsWith("Sign in to the MCP server service '" + name + "' again (Settings › Services)");
+      assertThat(alarm.length()).isLessThanOrEqualTo(200);
+    }
+  }
+
+  @Test
   void aTokenRefusedEvenAfterItsRenewalAlsoSaysToSignInFirst() throws Exception {
     try (StandInRemote remote = new StandInRemote();
         NodeHarness h = started(bridge(remote).accessToken("broker", TOKEN))) {
