@@ -88,8 +88,9 @@ mvn verify
 ```
 
 The tests call the endpoint with the official MCP Java SDK's clients (both the stateless and the `initialize`
-kind), and call the SDK's servers of both kinds with MCP Call. `mvn test -Pbelow-floor` runs the cases below the
-512 MB floor, which are best effort.
+kind), call the SDK's servers of both kinds with MCP Call, and run two endpoints at once with 512 MB of memory
+for Java and a burst of everyday calls. `mvn test -Pbelow-floor` runs the cases below the 512 MB floor, which
+may run out of memory and do not fail the build.
 
 ## Licence
 
