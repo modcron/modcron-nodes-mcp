@@ -145,7 +145,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
       throw new NodeError(
           "The arguments at " + config.argumentsOrDefault() + " must be a JSON object of the tool's inputs.");
     }
-    RemoteServer server = host.service(config.server(), RemoteServer.class);
+    RemoteServer server = ServiceSignIn.service(host, config.server());
     if (server == null) throw new NodeError("There is no MCP server service called '" + config.server() + "'.");
     if (host.simulating()) return simulate(in, host, server, name, arguments);
     try (McpClient client = client(host, config.server(), server)) {
@@ -330,7 +330,12 @@ public class McpCall implements ProcessNode<McpCall.Config> {
       throw new NodeError("Choose the MCP server first.");
     }
     RemoteServer server = form.service(serviceName, RemoteServer.class);
-    if (server == null) throw new NodeError("There is no MCP server service called '" + serviceName + "'.");
+    if (server == null) {
+      // a form gets no service that needs signing in, as it gets none that does not exist
+      throw new NodeError(
+          "Check the MCP server service '" + serviceName + "' in Settings › Services: it must exist"
+              + " and, if it signs in, be signed in. The form cannot read it now.");
+    }
     try (McpClient client = McpClient.forForm(form, serviceName, server)) {
       return client.tools(client.era()).tools();
     }

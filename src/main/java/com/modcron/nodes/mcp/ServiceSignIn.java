@@ -122,13 +122,37 @@ final class ServiceSignIn implements Tokens {
       lastGiven = source.current();
       return lastGiven;
     } catch (NeedsSigningIn e) {
-      throw e;
+      throw wayOut(e);
     } catch (NodeError e) {
       // the provider's token address could not be reached: nothing was sent, and it may pass
       throw new TokenUnavailable(
           "Send the message again later: could not get a token for the service '" + service
               + "', so nothing was sent: " + e.getMessage(),
           e);
+    }
+  }
+
+  /**
+   * The server's "needs signing in", with what to do first: a person signs the service in.
+   * Still a {@link NeedsSigningIn}, which callers test by its type, never by its words.
+   */
+  static NeedsSigningIn wayOut(NeedsSigningIn e) {
+    String said = e.getMessage() == null ? "" : e.getMessage();
+    if (said.startsWith(WAY_OUT_START)) return e;
+    return new NeedsSigningIn(
+        e.service(),
+        WAY_OUT_START + " the MCP server service '" + e.service() + "' in Settings › Services."
+            + " Nothing was sent: " + said);
+  }
+
+  private static final String WAY_OUT_START = "Sign in to";
+
+  /** The service a node names, with the way out first when it needs signing in. */
+  static RemoteServer service(NodeHost<?> host, String name) throws NodeError {
+    try {
+      return host.service(name, RemoteServer.class);
+    } catch (NeedsSigningIn e) {
+      throw wayOut(e);
     }
   }
 

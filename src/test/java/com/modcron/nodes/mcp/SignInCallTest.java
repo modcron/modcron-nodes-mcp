@@ -75,11 +75,18 @@ class SignInCallTest {
   }
 
   @Test
-  void aServiceThatNeedsSigningInSendsNothing() {
+  void aServiceThatNeedsSigningInSendsNothingAndSaysToSignInFirst() {
     try (NodeHarness h = call(signsIn()).accessTokenNeedsSigningIn("remote").start()) {
       h.send("{\"city\":\"Hull\"}");
       Message error = h.nextError();
-      assertThat(error.error().what()).doesNotContain("may have been carried out");
+      assertThat(error.error().what())
+          .startsWith("Sign in to the MCP server service 'remote' in Settings › Services. Nothing was sent: ")
+          .contains("Nothing was sent: ")
+          .doesNotContain("may have been carried out");
+      // a form is given no service that needs signing in (ServiceView's contract)
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> h.options("tool"))
+          .hasMessageStartingWith("Check the MCP server service 'remote' in Settings › Services")
+          .hasMessageContaining("signed in");
     }
     assertThat(front.requestHeaders).isEmpty();
     assertThat(weather.calls.get()).isZero();
