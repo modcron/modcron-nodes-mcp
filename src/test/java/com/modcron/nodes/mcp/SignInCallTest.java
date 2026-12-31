@@ -172,4 +172,15 @@ class SignInCallTest {
       quoting.stop(0);
     }
   }
+
+  @Test
+  void theFormsListWithARefusedTokenSaysToSignInAgainAndAsksForNoRenewal() {
+    // the form cannot renew: the configuration form's own source says so
+    try (NodeHarness h = call(signsIn()).accessToken("remote", "refused-token").renewedAccessToken("remote", TOKEN).start()) {
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> h.options("tool"))
+          .hasMessageContaining("Sign the service in again")
+          .hasMessageContaining("tools could not be listed");
+      assertThat(h.renewals("remote")).isZero();
+    }
+  }
 }

@@ -397,4 +397,16 @@ class SignInTest {
       open.stop(0);
     }
   }
+
+  @Test
+  void theSameTokenBackIsNotRememberedAsRenewedSoALaterRenewalIsAskedFor() throws Exception {
+    McpClient.Tool t = knownTool();
+    // first renewal: the same token (renewed a moment ago); a minute later: one that works
+    Server server = new Server(OLD_TOKEN, OLD_TOKEN, TOKEN);
+    assertThat(toolCallWords(server, t)).contains("renewed a moment ago");
+    assertThat(toolCallWords(server, t)).contains("Modcron has renewed the sign-in");
+    assertThat(toolCallWords(server, t)).isNull();
+    assertThat(server.renewals.get()).isEqualTo(2);
+    assertThat(weather.calls.get()).isEqualTo(1);
+  }
 }
