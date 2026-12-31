@@ -122,7 +122,7 @@ final class ServiceSignIn implements Tokens {
       lastGiven = source.current();
       return lastGiven;
     } catch (NeedsSigningIn e) {
-      throw wayOut(e);
+      throw e; // as the server said it: each caller puts its own way out first, once
     } catch (NodeError e) {
       // the provider's token address could not be reached: nothing was sent, and it may pass
       throw new TokenUnavailable(
@@ -146,15 +146,6 @@ final class ServiceSignIn implements Tokens {
   }
 
   private static final String WAY_OUT_START = "Sign in to";
-
-  /** The service a node names, with the way out first when it needs signing in. */
-  static RemoteServer service(NodeHost<?> host, String name) throws NodeError {
-    try {
-      return host.service(name, RemoteServer.class);
-    } catch (NeedsSigningIn e) {
-      throw wayOut(e);
-    }
-  }
 
   /** No token could be had now (the provider could not be reached): nothing was sent. */
   static final class TokenUnavailable extends NodeError {

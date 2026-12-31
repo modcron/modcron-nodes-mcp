@@ -205,8 +205,10 @@ class SignInTest {
     server.fails = new NeedsSigningIn("remote", "Service 'remote' needs signing in.");
     McpClient.Tool t = new McpClient.Tool("weather", "", Protocol.NODES.objectNode());
     try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      // as the server said it: the client's callers (MCP Call, the Bridge) each put their own way out first
       assertThatThrownBy(() -> c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5)))
-          .isInstanceOf(NeedsSigningIn.class);
+          .isInstanceOf(NeedsSigningIn.class)
+          .hasMessage("Service 'remote' needs signing in.");
     }
     assertThat(weather.calls.get()).isZero();
   }

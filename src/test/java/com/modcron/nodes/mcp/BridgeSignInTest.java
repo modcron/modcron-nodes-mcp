@@ -144,8 +144,11 @@ class BridgeSignInTest {
       int lists = remote.lists.get();
       h.accessTokenNeedsSigningIn("broker");
       h.advance(Duration.ofMinutes(5));
-      assertThat(h.awaitAlarm().text()).startsWith("Sign in to the MCP server service 'broker' again")
+      String alarm = h.awaitAlarm().text();
+      assertThat(alarm).startsWith("Sign in to the MCP server service 'broker' again")
           .contains("The list read ").contains("is offered meanwhile");
+      // the way out is said once: MCP Call's own words for a needed sign-in are not put in front again
+      assertThat(alarm.split("Sign in to", -1)).as(alarm).hasSize(2);
       assertThat(names(h)).containsExactly("broker_get_quote", "broker_place_order");
       assertThat(remote.lists.get()).isEqualTo(lists);
       assertThat(remote.refused.get()).isZero();

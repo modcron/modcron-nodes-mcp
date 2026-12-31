@@ -135,6 +135,14 @@ public class McpCall implements ProcessNode<McpCall.Config> {
 
   @Override
   public Outputs onMessage(Message in, NodeHost<Config> host) throws Exception {
+    try {
+      return call(in, host);
+    } catch (com.modcron.node.NeedsSigningIn e) {
+      throw ServiceSignIn.wayOut(e); // what to do first, said once, for the service or its token
+    }
+  }
+
+  private Outputs call(Message in, NodeHost<Config> host) throws Exception {
     Config config = host.config();
     String name = config.fromMessage() ? toolFromMessage(in, config) : config.tool() == null ? "" : config.tool().strip();
     JsonNode arguments = in.valueAt(config.argumentsOrDefault());
@@ -145,7 +153,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
       throw new NodeError(
           "The arguments at " + config.argumentsOrDefault() + " must be a JSON object of the tool's inputs.");
     }
-    RemoteServer server = ServiceSignIn.service(host, config.server());
+    RemoteServer server = host.service(config.server(), RemoteServer.class);
     if (server == null) throw new NodeError("There is no MCP server service called '" + config.server() + "'.");
     if (host.simulating()) return simulate(in, host, server, name, arguments);
     try (McpClient client = client(host, config.server(), server)) {
