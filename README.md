@@ -34,7 +34,7 @@ through one MCP Error on its way back to the reply connector.
 
 A reply whose `payload.isError` is `true` (the path can be changed) is a tool error. With no reply within the
 wait time the agent is told, in words, that the tool did not answer in time. A call whose arguments do not fit
-the inputs (a required one missing, a wrong type, one not listed) is refused in words and never reaches the flow.
+the inputs (a required one missing, a wrong type, one not listed) is refused in words and does not reach the flow.
 
 ## Connecting an agent
 
@@ -74,11 +74,11 @@ endpoint's allowed origins.
   was called for, see below). A new MCP Call waits 25 s, less than the 30 s an MCP Bridge or MCP Tool waits for
   its reply, so a slow call's words reach the agent in time; a node saved before keeps its 60 s.
 
-A call is sent **once and never again**: when its answer is lost or late, the error says the tool may have run and
+A call is sent **once, not again**: when its answer is lost or late, the error says the tool may have run and
 to check before calling it again. Requests that only read (`server/discover`, `initialize`, `tools/list`) are sent
 again after a lost connection or a gateway error (502, 503, 504); a repeated `initialize` can leave one unused
 session on the server, which servers usually end themselves. The session is closed in one try after the call; if
-that fails, the result still leaves the node, and the session is left to the server. Simulate lists the server's tools and checks the arguments, but never calls the tool; it shows the call a
+that fails, the result still leaves the node, and the session is left to the server. Simulate lists the server's tools and checks the arguments, but does not call the tool; it shows the call a
 real run would make. An answer is read up to 10 MB, streamed answers (server-sent events) included, counted in the
 server's working memory. A server with little working memory refuses a smaller one.
 
