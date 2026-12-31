@@ -86,7 +86,9 @@ final class HttpFront implements AutoCloseable {
   HttpFront(McpServer mcp, InFlight inFlight) throws IOException {
     this.mcp = mcp;
     this.inFlight = inFlight;
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    // a deep accept queue, as a server's listener has: the JDK's default (50) drops connections
+    // when a burst of agents connects at once, before the endpoint sees them
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 1024);
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.createContext("/mcp/home", this::exchange);
     server.start();

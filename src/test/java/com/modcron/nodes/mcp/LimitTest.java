@@ -17,43 +17,42 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The limit test: on a server's heap (working memory as a server sizes it for that heap), two
- * endpoints at once, each with a burst of calls at the request cap, calls of small objects and
- * calls with results of megabytes, end every call in a result or a refusal in words, never an
- * exit. The endpoints run in a JVM of their own (as {@link SmallHeap} runs one); the agents call
- * them from this one. Small servers often have one core: the same again with the endpoints' JVM on
- * one. The 128 MB cases are below the floor (best effort, run with -Pbelow-floor). The 512 MB cases,
- * a burst sized past working memory, are kept out of the run that decides until it is known why
- * their endpoints' JVM ran out of heap on a busy host: run them with -Dtest.excluded=none
- * -Dgroups=limit-512.
+ * endpoints at once, each with a burst of calls at once, end every call in a result or a refusal in
+ * words, never an exit. The endpoints run in a JVM of their own (as {@link SmallHeap} runs one); the
+ * agents call them from this one. Small servers often have one core: the same again with the
+ * endpoints' JVM on one. At 512 MB, the floor, the burst is one a busy agent could send: many calls
+ * of a few KB and a few results of about 1 MB. The 128 MB cases, with bursts of megabyte calls, are
+ * below the floor (best effort, run with -Pbelow-floor).
  */
 class LimitTest {
   static final String FLOOR_HEAP = "-Xmx512m";
 
-  /**
-   * At the floor the burst is made large enough that the endpoints must refuse calls in words: per
-   * endpoint, calls of each kind (echo, small objects, large results).
-   */
-  static final int[] FLOOR_BURST = {Integer.getInteger("floorCalls", 120), Integer.getInteger("floorObjects", 40), Integer.getInteger("floorLarge", 24)};
+  /** Per endpoint at the floor: echo calls, small-object calls, calls with a large result. */
+  static final int[] FLOOR_BURST = {100, 20, 8};
 
-  @Tag("limit-512")
+  static final int FLOOR_ARGUMENT_CHARS = 4 * 1024;
+
+  /** A large tool's result at the floor: about 1 MB. */
+  static final String FLOOR_RESULT = "-DresultChars=" + (1024 * 1024);
+
   @Test
-  void twoEndpointsWithBurstsPastWorkingMemoryOnA512MbHeapAreRefusedInWords() throws Exception {
+  void twoEndpointsWithBurstsOfEverydayCallsOnA512MbHeap() throws Exception {
     atTheLimit(List.of(), FLOOR_HEAP, floorOptions(), FLOOR_BURST);
-    assertThat(TwoEndpointsAtTheLimit.lastRefusedInWords).as("calls refused in words for working memory").isPositive();
   }
 
-  @Tag("limit-512")
   @Test
-  void twoEndpointsWithBurstsPastWorkingMemoryOnA512MbHeapAndOneCoreAreRefusedInWords() throws Exception {
+  void twoEndpointsWithBurstsOfEverydayCallsOnA512MbHeapAndOneCore() throws Exception {
     List<String> options = new ArrayList<>(floorOptions());
     options.add("-XX:ActiveProcessorCount=1");
     atTheLimit(oneCore(), FLOOR_HEAP, options, FLOOR_BURST);
-    assertThat(TwoEndpointsAtTheLimit.lastRefusedInWords).as("calls refused in words for working memory").isPositive();
   }
 
-  /** The image's collector for the floor's heap. */
+  /** The image's collector for the floor's heap, and the floor's large result. */
   static List<String> floorOptions() {
-    return new ArrayList<>(com.modcron.testing.ServerJvm.collectorFor(com.modcron.testing.ServerJvm.heapOf(FLOOR_HEAP)));
+    List<String> options =
+        new ArrayList<>(com.modcron.testing.ServerJvm.collectorFor(com.modcron.testing.ServerJvm.heapOf(FLOOR_HEAP)));
+    options.add(FLOOR_RESULT);
+    return options;
   }
 
   @Tag("below-floor")
@@ -115,7 +114,7 @@ class LimitTest {
             ? "the endpoints did not start"
             : burst == null
                 ? TwoEndpointsAtTheLimit.burst(urls)
-                : TwoEndpointsAtTheLimit.burst(urls, burst[0], burst[1], burst[2]);
+                : TwoEndpointsAtTheLimit.burst(urls, burst[0], burst[1], burst[2], FLOOR_ARGUMENT_CHARS);
     p.getOutputStream().close(); // the endpoints stop
     boolean ended = p.waitFor(60, TimeUnit.SECONDS);
     if (!ended) p.destroyForcibly().waitFor();

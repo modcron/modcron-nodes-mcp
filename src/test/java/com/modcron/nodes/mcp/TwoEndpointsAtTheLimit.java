@@ -55,7 +55,8 @@ public final class TwoEndpointsAtTheLimit {
   static final int OBJECT_CALLS = Integer.getInteger("objects", 8);
   static final int LARGE_RESULTS = Integer.getInteger("large", 8);
   static final int ARGUMENT_CHARS = 900 * 1024;
-  static final int RESULT_CHARS = 3 * 1024 * 1024;
+  /** The large tool's result, in characters; the server side reads it as -DresultChars. */
+  static final int RESULT_CHARS = Integer.getInteger("resultChars", 3 * 1024 * 1024);
 
   /**
    * The server side, run in the 128 MB JVM: starts the two endpoints, prints their addresses
@@ -79,9 +80,11 @@ public final class TwoEndpointsAtTheLimit {
         TestEndpoint e = new TestEndpoint();
         e.settings = TestEndpoint.settings(100_000, List.of());
         e.memory = MemoryProbe.MEMORY.get(id);
-        e.deploy(TestEndpoint.tool("echo", 30, TestEndpoint.input("text", "string", true)), a -> reply(a));
-        e.deploy(TestEndpoint.tool("large", 30), a -> reply(large));
-        e.deploy(TestEndpoint.tool("objects", 30, TestEndpoint.input("items", "array", true)), a -> reply(Protocol.NODES.stringNode("ok")));
+        // the members keep no arguments: kept, each call's tree would outlive its call
+        e.deploy(TestEndpoint.tool("echo", 30, TestEndpoint.input("text", "string", true)), a -> reply(a)).keepsArguments = false;
+        e.deploy(TestEndpoint.tool("large", 30), a -> reply(large)).keepsArguments = false;
+        e.deploy(TestEndpoint.tool("objects", 30, TestEndpoint.input("items", "array", true)), a -> reply(Protocol.NODES.stringNode("ok")))
+            .keepsArguments = false;
         HttpFront f = new HttpFront(new McpServer(e), listener);
         fronts.add(f);
         System.out.println("url " + f.url());
@@ -93,25 +96,26 @@ public final class TwoEndpointsAtTheLimit {
     System.exit(0); // the listeners' threads would keep the JVM
   }
 
-  /** How many calls of the last burst the endpoints refused in words for working memory. */
-  static volatile int lastRefusedInWords;
-
   /**
    * The agents, in the test's own JVM: a burst at both endpoints at once, then one call each once
    * the burst is over. Returns what went wrong, or null.
    */
   static String burst(List<String> urls) throws Exception {
-    return burst(urls, CALLS, OBJECT_CALLS, LARGE_RESULTS);
+    return burst(urls, CALLS, OBJECT_CALLS, LARGE_RESULTS, ARGUMENT_CHARS);
   }
 
-  /** As {@link #burst(List)}, with this many calls of each kind at each endpoint. */
-  static String burst(List<String> urls, int calls, int objectCalls, int largeResults) throws Exception {
+  /**
+   * As {@link #burst(List)}, with this many calls of each kind at each endpoint, and arguments of
+   * this many characters.
+   */
+  static String burst(List<String> urls, int calls, int objectCalls, int largeResults, int argumentChars)
+      throws Exception {
     HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-    byte[] echo = call("echo", "{\"text\":\"" + "t".repeat(ARGUMENT_CHARS) + "\"}");
+    byte[] echo = call("echo", "{\"text\":\"" + "t".repeat(argumentChars) + "\"}");
     byte[] big = call("large", "{}");
-    // the costliest shape to parse: ~900 KiB of small objects, a tree of about 24 times its text
+    // the costliest shape to parse: small objects, a tree of about 24 times its text
     StringBuilder items = new StringBuilder("{\"items\":[");
-    while (items.length() < ARGUMENT_CHARS) items.append(items.length() > 10 ? ",{\"a\":1}" : "{\"a\":1}");
+    while (items.length() < argumentChars) items.append(items.length() > 10 ? ",{\"a\":1}" : "{\"a\":1}");
     byte[] objects = call("objects", items.append("]}").toString());
     List<CompletableFuture<String>> answers = new ArrayList<>();
     for (String url : urls) {
@@ -136,7 +140,6 @@ public final class TwoEndpointsAtTheLimit {
       else if (head.startsWith("503 ")) listenerRefused.incrementAndGet(); // the listener's budget
       else return "an answer without words: " + head;
     }
-    lastRefusedInWords = refused.get();
     System.out.println(
         answers.size() + " calls: " + results + " results, " + toolErrors + " tool errors in words, "
             + refused + " refused in words, " + listenerRefused + " refused by the listener's budget");

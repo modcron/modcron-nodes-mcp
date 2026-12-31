@@ -130,6 +130,12 @@ final class TestEndpoint implements EndpointHost {
     final AtomicInteger calls = new AtomicInteger();
     final List<JsonNode> arguments = new CopyOnWriteArrayList<>();
 
+    /**
+     * Whether {@link #arguments} keeps each call's arguments, for assertions. A test with many large
+     * calls turns it off: kept, every call's parsed tree stays on the heap after its call ended.
+     */
+    volatile boolean keepsArguments = true;
+
     Member(String id, String name, McpTool.Config config, Function<JsonNode, Message> flow) {
       this.id = id;
       this.name = name;
@@ -163,7 +169,7 @@ final class TestEndpoint implements EndpointHost {
       if (overloaded) throw new Overloaded("backed up");
       if (throwing != null) throw throwing;
       calls.incrementAndGet();
-      arguments.add(args);
+      if (keepsArguments) arguments.add(args);
       AtomicBoolean done = new AtomicBoolean();
       TIMER.schedule(
           () -> {

@@ -30,7 +30,7 @@
     <!-- The plugin kit: its HTTP client is shaded into the plugin jar and relocated (MCP Call); its test
          helpers (small heap, smallest server) for the tests. -->
     <!-- The test groups the run that decides leaves out (see the surefire configuration). -->
-    <test.excluded>below-floor,limit-512</test.excluded>
+    <test.excluded>below-floor</test.excluded>
     <kit.version>0.1.0-SNAPSHOT</kit.version>
     <asm.version>9.11.1</asm.version>
     <jackson.version>3.3.1</jackson.version>
@@ -177,8 +177,7 @@
         <version>3.7.0</version>
         <configuration>
           <!-- Cases below the 512 MB floor: not part of the run that decides; -Pbelow-floor runs them.
-               limit-512: LimitTest at 512 MB, out of it until its out-of-heap on a busy host is explained
-               (-Dtest.excluded=none -Dgroups=limit-512 runs it). -->
+               -->
           <excludedGroups>${test.excluded}</excludedGroups>
         </configuration>
       </plugin>
