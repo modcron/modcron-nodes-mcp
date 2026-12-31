@@ -38,9 +38,9 @@ import tools.jackson.databind.node.ObjectNode;
             + " payload: content (the tool's blocks), text (its text blocks joined) and, when the"
             + " tool gives one, structuredContent. A tool error leaves by the error output with the"
             + " tool's words, its payload marked isError: wired to a reply connector, the agent gets"
-            + " the tool's own error. A call is sent once and never again, even when its answer is lost:"
+            + " the tool's own error. A call is sent once, not again, even when its answer is lost:"
             + " the error then says it may or may not have run. Simulate lists the server's tools"
-            + " and checks the arguments, but never calls the tool: it shows the call a real run"
+            + " and checks the arguments, but does not call the tool: it shows the call a real run"
             + " would make. An answer is read up to 10 MB; a server with little working memory"
             + " refuses a smaller one.")
 public class McpCall implements ProcessNode<McpCall.Config> {
@@ -60,7 +60,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
               defaultValue = "\"" + FIXED + "\"",
               help =
                   "fixed: the tool named below. message: the tool an MCP Bridge was called for, as"
-                      + " its message's tag mcp-tool:<name> says (the name on the remote server,"
+                      + " its message's tag mcp-tool:<name> says (the name on the MCP server,"
                       + " without the bridge's prefix); the bridge's server must be the one chosen"
                       + " here.")
           String toolFrom,
@@ -208,7 +208,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
     } catch (NodeError e) {
       shown.put("checked", false);
       shown.put("note", "The tools could not be listed, so the arguments were not checked: " + e.getMessage()
-          + " Simulate never calls the tool.");
+          + " Simulate does not call the tool.");
       return Outputs.to("out", in.withPayload(shown));
     }
     List<String> wrong = SchemaCheck.check(tool.inputSchema(), arguments);
@@ -216,7 +216,7 @@ public class McpCall implements ProcessNode<McpCall.Config> {
       throw new NodeError("The tool '" + name + "' would not be called: " + String.join(" ", wrong));
     }
     shown.put("checked", true);
-    shown.put("note", "The arguments fit the tool's input schema. Simulate never calls the tool: a real run calls"
+    shown.put("note", "The arguments fit the tool's input schema. Simulate does not call the tool: a real run calls"
         + " it once with these arguments.");
     return Outputs.to("out", in.withPayload(shown));
   }

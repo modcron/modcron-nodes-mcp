@@ -90,8 +90,8 @@ the agent and that server: to log each call, change an argument, refuse a call, 
     MCP Bridge → (your nodes) → MCP Call (Tool from: message) → the MCP Bridge's reply connector
                                 MCP Call's error output → MCP Error → the reply connector
 
-Wired straight to MCP Call and back, the bridge passes everything through: the agent gets the remote tool's
-result as it is (text, images, audio, resource links, structured content) and its tool errors in the remote
+Wired straight to MCP Call and back, the bridge passes everything through: the agent gets the MCP server tool's
+result as it is (text, images, audio, resource links, structured content) and its tool errors in the MCP
 server's own words. A message that reaches the reply connector from an error output (MCP Call could not reach the
 server, a node refused) is a tool error in that error's words, unless a node after the failure made an answer:
 a text, or a tool result (`{"content": [...]}`), is sent as the answer, so a flow may answer for a failed call
@@ -99,16 +99,16 @@ a text, or a tool result (`{"content": [...]}`), is sent as the answer, so a flo
 
 - **Settings:** the endpoint, the MCP server, the **tools to offer** (ticked from the server's list; **none is
   offered until ticked**; a tool that does not say it only reads is marked *changes things* in the list), a
-  **name prefix** (agents call `get_quote` as `broker_get_quote`; the remote server gets its own name), the wait
+  **name prefix** (agents call `get_quote` as `broker_get_quote`; the MCP server gets its own name), the wait
   (30 s by default, the flows listener's own) and how often the list is read again (every 5 minutes by default).
-- **What agents see:** each ticked tool under the prefix, with the remote server's own description, title,
+- **What agents see:** each ticked tool under the prefix, with the MCP server's own description, title,
   input and output schemas, icons and hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
-  `openWorldHint`), passed on unchanged. The hints are the remote server's claims, not checked here; a node in
+  `openWorldHint`), passed on unchanged. The hints are the MCP server's claims, not checked here; a node in
   between can make an output schema untrue.
-- **One call is one message.** The payload is the agent's arguments, already checked against the remote tool's
-  input schema (a call that does not fit is refused in words and the flow never sees it). The message's
+- **One call is one message.** The payload is the agent's arguments, already checked against the tool's
+  input schema on the MCP server (a call that does not fit is refused in words, and the flow does not see it). The message's
   **tags** say which tool; they are the bridge's contract, so route on them:
-  - `mcp-tool:<name>`: the tool's name on the remote server, without the prefix (what MCP Call calls);
+  - `mcp-tool:<name>`: the tool's name on the MCP server, without the prefix (what MCP Call calls);
   - `mcp-name:<name>`: the name the agent called, with the prefix;
   - `mcp-server:<service>`: the MCP server service the tool is from.
 - **Several bridges on one endpoint** are the usual case: one per server, each with its own prefix, beside your
@@ -125,12 +125,12 @@ a text, or a tool result (`{"content": [...]}`), is sent as the answer, so a flo
   short requests, or a session closed right after them), so there is nothing such a notice could arrive on; the
   next read finds the change. A deploy of the bridge's flow, a reset and a server start read the list at once;
   an enable reads it within a minute.
-- **Limits:** the endpoint's calls a minute count bridge calls too; the remote server's own limits come back as
-  MCP Call's words (a call is sent once, never again); the wait: give the MCP Call a shorter wait than the bridge
+- **Limits:** the endpoint's calls a minute count bridge calls too; the MCP server's own limits come back as
+  MCP Call's words (a call is sent once, not again); the wait: give the MCP Call a shorter wait than the bridge
   (the draft check warns when it is not). A new MCP Call in the editor waits 25 s; one written in a flow by
   hand or through the Server API without a wait time waits 60 s, so give it one there.
 - **What it does not do:** resources, prompts, sampling, elicitation, completion, progress, tasks and list-change
-  notifications are not bridged (only tools); the remote server's instructions are not passed on; stdio servers
+  notifications are not bridged (only tools); the MCP server's instructions are not passed on; stdio servers
   as for MCP Call.
 
 ### What it was tried against

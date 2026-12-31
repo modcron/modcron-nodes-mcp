@@ -11,13 +11,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * One remote tool an MCP Bridge member offers on its endpoint: under the bridge's prefix and the
- * remote name, with the remote server's own description, schemas and hints, and its calls handed to
+ * One tool of an MCP server that an MCP Bridge member offers on its endpoint: under the bridge's
+ * prefix and its name on that server, with the MCP server's own description, schemas and hints, and its calls handed to
  * the bridge node.
  */
 final class BridgedTool implements OfferedTool {
   /**
-   * The parts of a remote tool's list entry that are passed on unchanged; the name is the offered
+   * The parts of a tool's entry in the MCP server's list that are passed on unchanged; the name is the offered
    * one. Others (such as the server's own {@code _meta}, or what this endpoint does not do: task
    * support) are left out.
    */
@@ -126,7 +126,7 @@ final class BridgedTool implements OfferedTool {
     return true;
   }
 
-  /** The bridge gets the remote name, the name the agent called, and the arguments. */
+  /** The bridge gets the name on the MCP server, the name the agent called, and the arguments. */
   @Override
   public void call(JsonNode arguments, Duration deadline, HeldCaller caller) throws NodeError {
     ObjectNode request = Protocol.NODES.objectNode();

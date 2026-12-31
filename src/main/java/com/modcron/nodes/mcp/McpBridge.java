@@ -40,16 +40,16 @@ import tools.jackson.databind.node.ObjectNode;
     replyConnector = true,
     description =
         "Offers tools of another MCP server (an MCP server service) on an MCP endpoint, so AI"
-            + " agents call them through a flow. Tick the remote tools to offer; none is offered"
-            + " until ticked. Each keeps its remote name, description, input schema and hints,"
+            + " agents call them through a flow. Tick the MCP server's tools to offer; none is offered"
+            + " until ticked. Each keeps its name on the MCP server, description, input schema and hints,"
             + " with the name prefix in front. Each call is one message: the payload is the"
-            + " agent's arguments, and the tags say which tool: mcp-tool:<its name on the remote"
+            + " agent's arguments, and the tags say which tool: mcp-tool:<its name on the MCP"
             + " server>, mcp-name:<the name the agent called> and mcp-server:<the MCP server"
             + " service>. Wire it to an MCP Call whose tool comes from the message, and that MCP"
-            + " Call to this node's reply connector: the agent gets the remote tool's result as it"
+            + " Call to this node's reply connector: the agent gets the MCP server tool's result as it"
             + " is. Nodes between them may change the arguments, log the call or refuse it. The"
-            + " arguments are checked against the remote tool's input schema before the flow sees"
-            + " them. The remote list is read at start and then every few minutes; while the server"
+            + " arguments are checked against the tool's input schema on the MCP server before the flow sees"
+            + " them. The MCP server's tool list is read at start and then every few minutes; while the server"
             + " cannot be reached the last list read is offered, and the node's alarm says why.")
 public class McpBridge
     implements TriggerNode<McpBridge.Config>, Triggerable<McpBridge.Config>, Served<McpBridge.Config> {
@@ -75,7 +75,7 @@ public class McpBridge
               optionsFrom = "tools",
               optionsDependOn = {"server"},
               help =
-                  "The remote tools to offer, chosen from the list read from the server. A tool"
+                  "The MCP server's tools to offer, chosen from the list read from it. A tool"
                       + " marked 'changes things' does not say it only reads: it may place an"
                       + " order, send or delete. None ticked: nothing is offered.")
           List<String> tools,
@@ -84,7 +84,7 @@ public class McpBridge
               help =
                   "Put in front of each tool's name, such as broker_: agents then call get_quote as"
                       + " broker_get_quote. Needed when two servers on one endpoint have a tool of the"
-                      + " same name. Letters, digits, '_', '-' or '.'. The remote server gets its"
+                      + " same name. Letters, digits, '_', '-' or '.'. The MCP server gets its"
                       + " own name.")
           String prefix,
       @Field(
@@ -102,7 +102,7 @@ public class McpBridge
               kind = FieldKind.NUMBER,
               defaultValue = "5",
               help =
-                  "How often the remote list is read again, 1 to 1440 minutes: a tool changed or"
+                  "How often the MCP server's tool list is read again, 1 to 1440 minutes: a tool changed or"
                       + " gone on the server is seen at the next read.")
           Integer readMinutes) {
 
@@ -118,7 +118,7 @@ public class McpBridge
       return prefix == null ? "" : prefix.strip();
     }
 
-    /** The ticked remote names, in their order, each once. */
+    /** The ticked names on the MCP server, in their order, each once. */
     List<String> ticked() {
       Set<String> names = new LinkedHashSet<>();
       if (tools != null) {
@@ -144,7 +144,7 @@ public class McpBridge
   static final int DEFAULT_READ_MINUTES = 5;
   static final int MAX_READ_MINUTES = 1440;
 
-  /** The prefix's own rule: name characters, short enough to leave room for the remote name. */
+  /** The prefix's own rule: name characters, short enough to leave room for the name on the MCP server. */
   static final java.util.regex.Pattern PREFIX = java.util.regex.Pattern.compile("[A-Za-z0-9_.-]{0,64}");
 
   /** The tag prefixes of a call's message: the bridge's contract with the flows built on it. */
@@ -227,7 +227,7 @@ public class McpBridge
   }
 
   /**
-   * One read of the remote list: the ticked tools it has go to the endpoint, and are saved. One read
+   * One read of the MCP server's tool list: the ticked tools it has go to the endpoint, and are saved. One read
    * at a time: a tick that comes while one is under way does nothing.
    */
   void read(TriggerHost<Config> host) {
@@ -459,8 +459,8 @@ public class McpBridge
   // ---------------------------------------------------------------- calls
 
   /**
-   * One call handed over by the endpoint: {@code {"tool": remote name, "name": the name the agent
-   * called, "arguments": {...}}}, already checked against the remote tool's input schema. The
+   * One call handed over by the endpoint: {@code {"tool": its name on the MCP server, "name": the name the agent
+   * called, "arguments": {...}}}, already checked against the tool's input schema on the MCP server. The
    * message's payload is the arguments; its tags say which tool.
    */
   @Override
@@ -482,7 +482,7 @@ public class McpBridge
   }
 
   /**
-   * Simulate: one call typed in as {@code {"tool": "<remote name>", "arguments": {...}}}, checked
+   * Simulate: one call typed in as {@code {"tool": "<name on the MCP server>", "arguments": {...}}}, checked
    * as an agent's would be against the last list read. The result the agent would get is written to
    * the node log.
    */
@@ -491,7 +491,7 @@ public class McpBridge
     Config config = host.config();
     String tool = payload == null ? "" : payload.path("tool").asString("").strip();
     if (!config.ticked().contains(tool)) {
-      throw new NodeError("Give the tool's remote name as \"tool\": one of the ticked tools ("
+      throw new NodeError("Give the tool's name on the MCP server as \"tool\": one of the ticked tools ("
           + String.join(", ", config.ticked()) + "), and its arguments as \"arguments\".");
     }
     BridgeTools.Listing listing = BridgeTools.get(host.node().namespaceId(), host.node().id());
@@ -538,7 +538,7 @@ public class McpBridge
 
   // ---------------------------------------------------------------- the form
 
-  /** The remote tools for the tick list, read live; a tool that does not say it only reads is marked. */
+  /** The MCP server's tools for the tick list, read live; a tool that does not say it only reads is marked. */
   @Override
   public List<Choice> options(String source, Config config, FormView form) throws NodeError {
     if (!"tools".equals(source)) return List.of();
@@ -572,7 +572,7 @@ public class McpBridge
       problems.add(Problem.error("prefix", "The name prefix is at most 64 letters, digits, '_', '-' or '.', such as broker_."));
     }
     if (config.ticked().isEmpty()) {
-      problems.add(Problem.warning("tools", "No tool is ticked: the bridge offers nothing. Tick the remote tools to offer."));
+      problems.add(Problem.warning("tools", "No tool is ticked: the bridge offers nothing. Tick the MCP server's tools to offer."));
     }
     for (String name : prefixFits ? config.offered() : List.<String>of()) {
       if (!ToolSchemas.TOOL_NAME.matcher(name).matches()) {

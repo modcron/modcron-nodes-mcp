@@ -33,7 +33,7 @@ class BridgedToolTest {
     assertThat(t.at("/icons/0/src").asString()).isEqualTo("https://example.com/q.png");
     assertThat(t.at("/annotations/readOnlyHint").asBoolean()).isTrue();
     assertThat(t.has("outputSchema")).isTrue();
-    assertThat(t.has("_meta")).as("the remote server's own _meta").isFalse();
+    assertThat(t.has("_meta")).as("the MCP server's own _meta").isFalse();
     assertThat(t.has("execution")).as("task support, which this endpoint does not offer").isFalse();
   }
 }

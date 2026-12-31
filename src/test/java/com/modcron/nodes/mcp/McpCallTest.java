@@ -187,7 +187,7 @@ class McpCallTest {
       h.send("{\"city\":\"Leeds\"}");
       Message out = h.next("out");
       assertThat(out.payload().path("checked").asBoolean()).isFalse();
-      assertThat(out.payload().path("note").asString()).contains("could not be listed", "never calls the tool");
+      assertThat(out.payload().path("note").asString()).contains("could not be listed", "does not call the tool");
     }
   }
 
