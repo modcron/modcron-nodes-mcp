@@ -94,6 +94,39 @@ class BridgeSignInTest {
   }
 
   @Test
+  void startedWhileSignedOutTheListKeptForAnotherServiceIsNotOffered(@TempDir Path data) throws Exception {
+    try (StandInRemote remote = new StandInRemote()) {
+      try (NodeHarness h = started(bridge(remote).accessToken("broker", TOKEN).pluginData(data))) {
+        assertThat(names(h)).containsExactly("broker_get_quote", "broker_place_order");
+      }
+      // the node now names another service, signed out: the list kept for 'broker' is not its own
+      java.util.Map<String, Object> config = config("broker_", "get_quote", "place_order");
+      config.put("server", "files");
+      try (NodeHarness h = NodeHarness.of(McpBridge.class)
+          .service("home", TestEndpoint.settings(60, List.of()))
+          .service("files", signsIn(remote))
+          .config(config)
+          .accessTokenNeedsSigningIn("files")
+          .pluginData(data)
+          .start()) {
+        h.advance(Duration.ofSeconds(1));
+        assertThat(h.awaitAlarm().text()).startsWith("Sign in to the MCP server service 'files' again");
+        assertThat(names(h)).isEmpty();
+      }
+    }
+  }
+
+  @Test
+  void aRefusalForWantOfARightSaysToCheckTheServiceNotToSignInAgain() throws Exception {
+    try (StandInRemote remote = new StandInRemote();
+        NodeHarness h = started(bridge(remote).accessToken("broker", TOKEN))) {
+      remote.forbidding = true; // 403: the token is good, the right is missing
+      h.advance(Duration.ofMinutes(5));
+      assertThat(h.awaitAlarm().text()).startsWith("Check the MCP server service 'broker'").contains("Tick the scope");
+    }
+  }
+
+  @Test
   void aTokenRefusedEvenAfterItsRenewalAlsoSaysToSignInFirst() throws Exception {
     try (StandInRemote remote = new StandInRemote();
         NodeHarness h = started(bridge(remote).accessToken("broker", TOKEN))) {

@@ -77,6 +77,9 @@ final class StandInRemote implements AutoCloseable {
   /** The requests answered 503. */
   final AtomicInteger unavailableAnswers = new AtomicInteger();
 
+  /** While true, every request is refused with 403 (the token is good, a right is missing). */
+  volatile boolean forbidding;
+
   /** The requests refused with 401. */
   final AtomicInteger refused = new AtomicInteger();
 
@@ -215,6 +218,12 @@ final class StandInRemote implements AutoCloseable {
 
       @Override
       protected void service(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        if (forbidding) {
+          resp.setStatus(403);
+          resp.setContentType("application/json");
+          resp.getWriter().write("{\"error\":\"insufficient_scope\"}");
+          return;
+        }
         if (unavailable) {
           unavailableAnswers.incrementAndGet();
           resp.setStatus(503);
