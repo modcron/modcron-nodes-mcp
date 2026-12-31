@@ -124,10 +124,11 @@ final class ServiceSignIn implements Tokens {
     } catch (NeedsSigningIn e) {
       throw e; // as the server said it: each caller puts its own way out first, once
     } catch (NodeError e) {
-      // the provider's token address could not be reached: nothing was sent, and it may pass
+      // the provider's token address could not be reached, before the request or after a refused
+      // read: no tool ran and nothing changed, and it may pass
       throw new TokenUnavailable(
           "Send the message again later: could not get a token for the service '" + service
-              + "', so nothing was sent: " + e.getMessage(),
+              + "', so nothing was done: " + e.getMessage(),
           e);
     }
   }
@@ -147,7 +148,7 @@ final class ServiceSignIn implements Tokens {
 
   private static final String WAY_OUT_START = "Sign in to";
 
-  /** No token could be had now (the provider could not be reached): nothing was sent. */
+  /** No token could be had now (the provider could not be reached): nothing was done. */
   static final class TokenUnavailable extends NodeError {
     private static final long serialVersionUID = 1L;
 

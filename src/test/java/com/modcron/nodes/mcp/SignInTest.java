@@ -214,14 +214,14 @@ class SignInTest {
   }
 
   @Test
-  void noTokenNowSaysNothingWasSentNeverThatTheToolMayHaveRun() throws Exception {
+  void noTokenNowSaysNothingWasDoneNeverThatTheToolMayHaveRun() throws Exception {
     Server server = new Server(TOKEN);
     server.fails = new NodeError("the provider could not be reached");
     McpClient.Tool t = new McpClient.Tool("weather", "", Protocol.NODES.objectNode());
     try (McpClient c = client(signedIn("2026-07-28"), server)) {
       assertThatThrownBy(() -> c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5)))
           .isInstanceOf(ServiceSignIn.TokenUnavailable.class)
-          .hasMessageContaining("nothing was sent")
+          .hasMessageContaining("nothing was done")
           .message()
           .doesNotContain("may have been carried out");
     }
@@ -430,5 +430,22 @@ class SignInTest {
         .startsWith("Sign in to the MCP server service 'remote' in Settings › Services.")
         .contains("The tool was not run: ")
         .doesNotContainIgnoringCase("nothing was sent");
+  }
+
+  @Test
+  void aRefusedReadWhoseRenewalCannotReachTheProviderSaysNothingWasDone() throws Exception {
+    // the list is a read: refused, the kit asks for a renewed token, and the provider is not reached
+    Server server = new Server(OLD_TOKEN, TOKEN);
+    server.renewalFails = new NodeError("the provider could not be reached");
+    try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      assertThatThrownBy(() -> c.tools(McpClient.Era.MODERN))
+          .isInstanceOf(ServiceSignIn.TokenUnavailable.class)
+          .hasMessageContaining("so nothing was done: ")
+          .hasMessageContaining("the provider could not be reached")
+          .message()
+          .doesNotContain("nothing was sent");
+    }
+    assertThat(front.requestHeaders).as("the read was sent and refused").isNotEmpty();
+    assertThat(server.renewals.get()).isEqualTo(1);
   }
 }
