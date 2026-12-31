@@ -411,4 +411,24 @@ class SignInTest {
     assertThat(server.renewals.get()).isEqualTo(2);
     assertThat(weather.calls.get()).isEqualTo(1);
   }
+
+  @Test
+  void aSignInThatEndsAtTheRenewalAfterARefusedToolCallSaysTheToolWasNotRun() throws Exception {
+    McpClient.Tool t = knownTool();
+    Server server = new Server(OLD_TOKEN, TOKEN);
+    server.renewalFails = new NeedsSigningIn("remote", "Service 'remote' is not signed in");
+    NeedsSigningIn ended;
+    try (McpClient c = client(signedIn("2026-07-28"), server)) {
+      ended =
+          org.junit.jupiter.api.Assertions.assertThrows(
+              NeedsSigningIn.class, () -> c.call(McpClient.Era.MODERN, t, arguments("Hull"), Duration.ofSeconds(5)));
+    }
+    // the call was sent and refused before the renewal ended the sign-in: never "nothing was sent"
+    assertThat(front.requestHeaders).isNotEmpty();
+    assertThat(weather.calls.get()).isZero();
+    assertThat(ServiceSignIn.wayOut(ended).getMessage())
+        .startsWith("Sign in to the MCP server service 'remote' in Settings › Services.")
+        .contains("The tool was not run: ")
+        .doesNotContainIgnoringCase("nothing was sent");
+  }
 }

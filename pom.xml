@@ -176,8 +176,7 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.7.0</version>
         <configuration>
-          <!-- Cases below the 512 MB floor: not part of the run that decides; -Pbelow-floor runs them.
-               -->
+          <!-- Cases below the 512 MB floor: not part of the run that decides; -Pbelow-floor runs them. -->
           <excludedGroups>${test.excluded}</excludedGroups>
         </configuration>
       </plugin>

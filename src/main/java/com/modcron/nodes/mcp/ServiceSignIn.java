@@ -142,7 +142,7 @@ final class ServiceSignIn implements Tokens {
     return new NeedsSigningIn(
         e.service(),
         WAY_OUT_START + " the MCP server service '" + e.service() + "' in Settings › Services."
-            + " Nothing was sent: " + said);
+            + " The tool was not run: " + said);
   }
 
   private static final String WAY_OUT_START = "Sign in to";

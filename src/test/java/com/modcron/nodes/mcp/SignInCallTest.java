@@ -80,8 +80,8 @@ class SignInCallTest {
       h.send("{\"city\":\"Hull\"}");
       Message error = h.nextError();
       assertThat(error.error().what())
-          .startsWith("Sign in to the MCP server service 'remote' in Settings › Services. Nothing was sent: ")
-          .contains("Nothing was sent: ")
+          .startsWith("Sign in to the MCP server service 'remote' in Settings › Services. The tool was not run: ")
+          .contains("The tool was not run: ")
           .doesNotContain("may have been carried out");
       // a form is given no service that needs signing in (ServiceView's contract)
       org.assertj.core.api.Assertions.assertThatThrownBy(() -> h.options("tool"))

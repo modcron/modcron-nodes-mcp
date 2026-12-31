@@ -327,7 +327,7 @@ final class McpClient implements AutoCloseable {
       } catch (ServerError | KeyRefused | NeedsInput e) {
         throw e; // the server said, in protocol, that it did not run the tool
       } catch (NeedsSigningIn | ServiceSignIn.TokenUnavailable e) {
-        throw e; // no token, so nothing was sent
+        throw e; // no token for the call, or none after it was refused: the tool did not run
       } catch (CallFailed e) {
         throw e; // the kit's own words: never sent, refused, or sent and may have been carried out
       } catch (NodeError e) {
