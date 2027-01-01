@@ -44,7 +44,7 @@ class McpCallTest {
     return new RemoteServer(url, null, null, protocol);
   }
 
-  // ---------------------------------------------------------------- the SDK's servers
+  // the SDK's servers
 
   @Test
   void callsAToolOfTheSdksStatelessServer() {
@@ -216,7 +216,7 @@ class McpCallTest {
     }
   }
 
-  // ---------------------------------------------------------------- this plugin's own endpoint
+  // this plugin's own endpoint
 
   @Test
   void callsAToolOfThisPluginsOwnEndpointWithItsKey() throws Exception {

@@ -125,7 +125,7 @@ class McpCallFromMessageTest {
     assertThat(McpCall.cut("ab" + smile, 3)).isEqualTo("ab");
   }
 
-  // ---------------------------------------------------------------- draft checks
+  // draft checks
 
   static DraftView draft(Map<String, List<JsonNode>> others, List<JsonNode> members, boolean replyConnected) {
     return new DraftView() {

@@ -349,7 +349,7 @@ final class McpClient implements AutoCloseable {
         why);
   }
 
-  // ---------------------------------------------------------------- sessions
+  // sessions
 
   /** Requests under one revision: stateless, or a session opened with initialize. */
   private Session open(Era era) throws NodeError {
@@ -417,7 +417,7 @@ final class McpClient implements AutoCloseable {
     }
   }
 
-  // ---------------------------------------------------------------- the wire
+  // the wire
 
   /**
    * A POST marked by what its method does: a request that changes nothing is read-only (sent again
@@ -670,7 +670,7 @@ final class McpClient implements AutoCloseable {
     return result;
   }
 
-  // ---------------------------------------------------------------- headers
+  // headers
 
   /** A header value as sent: plain if it is safe ASCII, else in the {@code =?base64?...?=} form. */
   static String headerValue(String value) {

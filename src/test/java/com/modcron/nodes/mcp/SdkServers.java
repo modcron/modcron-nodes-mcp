@@ -111,7 +111,7 @@ final class SdkServers implements AutoCloseable {
     }
   }
 
-  // ---------------------------------------------------------------- the stateless kind
+  // the stateless kind
 
   private final class ModernTools implements McpSyncToolRepository {
     private final List<McpSyncTool> tools =
@@ -157,7 +157,7 @@ final class SdkServers implements AutoCloseable {
     return McpSyncResponse.<io.modelcontextprotocol.modern.McpSchema.CallToolOutcome>result(b.build());
   }
 
-  // ---------------------------------------------------------------- the initialize kind
+  // the initialize kind
 
   private SyncToolSpecification legacyTool(
       String name, Map<String, Object> schema, java.util.function.Function<Map<String, Object>, McpSchema.CallToolResult> f) {

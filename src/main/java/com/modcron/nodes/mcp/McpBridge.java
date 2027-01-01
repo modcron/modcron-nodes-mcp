@@ -370,7 +370,7 @@ public class McpBridge
     return words.length() <= ALARM_CHARS ? words : McpCall.cut(words, ALARM_CHARS - 1) + "…";
   }
 
-  // ---------------------------------------------------------------- the last list, kept
+  // the last list, kept
 
   /** The file of this node's last list, in its namespace's plugin folder. */
   private static Path savedFile(TriggerHost<Config> host) throws NodeError {
@@ -456,7 +456,7 @@ public class McpBridge
     }
   }
 
-  // ---------------------------------------------------------------- calls
+  // calls
 
   /**
    * One call handed over by the endpoint: {@code {"tool": its name on the MCP server, "name": the name the agent
@@ -536,7 +536,7 @@ public class McpBridge
     }
   }
 
-  // ---------------------------------------------------------------- the form
+  // the form
 
   /** The MCP server's tools for the tick list, read live; a tool that does not say it only reads is marked. */
   @Override
